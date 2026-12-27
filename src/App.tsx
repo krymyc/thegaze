@@ -25,6 +25,7 @@ export default function App() {
   const [fileLoaded, setFileLoaded] = useState(false);
   const [filePlaying, setFilePlaying] = useState(false);
   const [gate, setGate] = useState(false);
+  const [tie, setTie] = useState(false);
   const [level, setLevel] = useState(0);
   const [error, setError] = useState('');
   const [octave, setOctave] = useState(4);
@@ -92,17 +93,16 @@ export default function App() {
     heldKeys.current.add(key);
     setPressedKeys([...heldKeys.current]);
     const midi = 21 + octave * 12 + index;
-    const mappedMidi = mapMidiNote(midi, settings.noteMapping);
-    const frequency = 440 * Math.pow(2, (mappedMidi - 69) / 12);
+    const mappedMidi = midi;
     try {
       const audio = await ensureEngine();
-      if (heldKeys.current.has(key)) audio.noteOn(key, frequency, settings);
+      if (heldKeys.current.has(key)) audio.noteOn(key, mappedMidi, { ...settings, tie }, tie);
     } catch (e) {
       heldKeys.current.delete(key);
       setPressedKeys([...heldKeys.current]);
       setError(e instanceof Error ? e.message : 'Could not play keyboard note.');
     }
-  }, [ensureEngine, octave, settings]);
+  }, [ensureEngine, octave, settings, tie]);
 
   const releaseNote = useCallback((key: string) => {
     if (!heldKeys.current.delete(key)) return;
