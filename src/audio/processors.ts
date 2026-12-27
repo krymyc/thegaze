@@ -120,9 +120,9 @@ export class OscillatorVoice {
       this.waveSignature = signature;
     }
   }
-  configureNote(settings: OscillatorSettings, frequency: number, glideSeconds = 0) {
+  configureNote(settings: OscillatorSettings, frequency: number, glideSeconds = 0, when = this.context.currentTime) {
     this.settings = settings;
-    const now = this.context.currentTime;
+    const now = when;
     const targetFrequency = clamp(frequency, 20, 20000);
     if (glideSeconds > 0) this.oscillator.frequency.setTargetAtTime(targetFrequency, now, Math.max(0.001, glideSeconds));
     else {
@@ -194,9 +194,8 @@ export class EnvelopeProcessor {
     else { parameter.cancelScheduledValues(time); parameter.setValueAtTime(parameter.value, time); }
   }
 
-  private scheduleAttackDecay() {
+  private scheduleAttackDecay(time = this.context.currentTime) {
     const parameter = this.output.gain;
-    const time = this.context.currentTime;
     this.holdCurrentValue(time);
     const attack = clamp(this.settings.attack, 0, 8);
     const decay = clamp(this.settings.decay, 0.005, 8);
@@ -204,39 +203,35 @@ export class EnvelopeProcessor {
     parameter.linearRampToValueAtTime(clamp(this.settings.sustain, 0, 1), time + attack + decay);
   }
 
-  private scheduleRelease() {
-    if (!this.enabled) { this.output.gain.setTargetAtTime(1, this.context.currentTime, 0.008); return; }
+  private scheduleRelease(time = this.context.currentTime) {
+    if (!this.enabled) { this.output.gain.setTargetAtTime(1, time, 0.008); return; }
     const parameter = this.output.gain;
-    const time = this.context.currentTime;
     this.holdCurrentValue(time);
     parameter.linearRampToValueAtTime(0, time + clamp(this.settings.release, 0.005, 12));
   }
 
-  resetForNote() {
+  resetForNote(time = this.context.currentTime) {
     const parameter = this.output.gain;
-    const time = this.context.currentTime;
     parameter.cancelScheduledValues(time);
     parameter.setValueAtTime(0, time);
     this.gateHeld = false;
     this.releasing = false;
   }
 
-  gateOn() {
+  gateOn(time = this.context.currentTime) {
     this.gateHeld = true;
     this.releasing = false;
-    // Every note starts from a known zero level, independent of any previous
-    // release automation left on this pooled voice.
-    this.resetForNote();
+    this.resetForNote(time);
     this.gateHeld = true;
-    if (this.enabled) this.scheduleAttackDecay();
-    else this.output.gain.setTargetAtTime(1, this.context.currentTime, 0.008);
+    if (this.enabled) this.scheduleAttackDecay(time);
+    else this.output.gain.setTargetAtTime(1, time, 0.008);
   }
 
-  gateOff() {
+  gateOff(time = this.context.currentTime) {
     this.gateHeld = false;
     this.releasing = true;
-    if (this.enabled) this.scheduleRelease();
-    else this.output.gain.setTargetAtTime(1, this.context.currentTime, 0.008);
+    if (this.enabled) this.scheduleRelease(time);
+    else this.output.gain.setTargetAtTime(1, time, 0.008);
   }
 
   dispose() { this.input.disconnect(); this.output.disconnect(); }
