@@ -1,7 +1,7 @@
 import { EnvelopeProcessor, NativeFilterProcessor, OscillatorVoice, TemporalFractureProcessor, SourceProcessingChain } from './processors';
 import { AudioRoutingMatrix } from './AudioRoutingMatrix';
 import { ModulationMatrix } from './ModulationMatrix';
-import type { EnvelopeSettings, FilterKind, OscillatorSettings, TemporalFractureSettings, FilterKind } from './types';
+import type { EnvelopeSettings, FilterKind, OscillatorSettings, TemporalFractureSettings } from './types';
 import type { NoteMappingSettings } from './NoteMapping';
 
 export interface EngineSettings {
