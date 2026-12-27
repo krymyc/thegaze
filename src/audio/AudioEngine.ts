@@ -3,6 +3,7 @@ import { AudioRoutingMatrix } from './AudioRoutingMatrix';
 import { ModulationMatrix } from './ModulationMatrix';
 import type { EnvelopeSettings, FilterKind, OscillatorSettings, TemporalFractureSettings, WarpSettings } from './types';
 import type { NoteMappingSettings } from './NoteMapping';
+import { WarpPitchProcessor } from './WarpPitchProcessor';
 
 export interface EngineSettings {
   oscillators: OscillatorSettings[];
