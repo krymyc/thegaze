@@ -1,9 +1,12 @@
 import { EnvelopeProcessor, NativeFilterProcessor, OscillatorVoice, TemporalFractureProcessor } from './processors';
+import { AudioRoutingMatrix } from './AudioRoutingMatrix';
+import { ModulationMatrix } from './ModulationMatrix';
 import type { EnvelopeSettings, FilterKind, OscillatorSettings, TemporalFractureSettings } from './types';
 
 export interface EngineSettings {
   oscillators: OscillatorSettings[];
   envelope: EnvelopeSettings;
+  sourceEnvelopes: { osc1: EnvelopeSettings; osc2: EnvelopeSettings; osc3: EnvelopeSettings; input: EnvelopeSettings; sampler: EnvelopeSettings };
   lfo: { enabled: boolean; waveform: OscillatorType; rate: number; depth: number };
   filter: { frequency: number; resonance: number; type: FilterKind };
   temporalFracture: TemporalFractureSettings;
@@ -16,7 +19,7 @@ interface KeyboardVoice {
   held: boolean;
   noteFrequency: number;
   oscillators: OscillatorVoice[];
-  envelope: EnvelopeProcessor;
+  envelopes: EnvelopeProcessor[];
   releaseTimer: ReturnType<typeof setTimeout> | null;
   age: number;
 }
@@ -25,12 +28,16 @@ interface KeyboardVoice {
 export class AudioEngine {
   private context: AudioContext;
   private sourceBus: GainNode;
+  private inputEnvelope: EnvelopeProcessor;
+  private samplerEnvelope: EnvelopeProcessor;
   private keyboardVoices: KeyboardVoice[];
   private voiceAge = 0;
   private oscillatorSettings: OscillatorSettings[] = [];
   private envelope: EnvelopeProcessor;
   private filter: NativeFilterProcessor;
   private temporalFracture: TemporalFractureProcessor;
+  readonly audioMatrix: AudioRoutingMatrix;
+  readonly modulationMatrix: ModulationMatrix;
   private compressor: DynamicsCompressorNode;
   private master: GainNode;
   private analyser: AnalyserNode;
@@ -49,8 +56,12 @@ export class AudioEngine {
     this.context.addEventListener('statechange', () => this.onStateChange?.());
     this.sourceBus = this.context.createGain();
     this.envelope = new EnvelopeProcessor(this.context);
+    this.inputEnvelope = new EnvelopeProcessor(this.context);
+    this.samplerEnvelope = new EnvelopeProcessor(this.context);
     this.filter = new NativeFilterProcessor(this.context);
     this.temporalFracture = new TemporalFractureProcessor(this.context);
+    this.audioMatrix = new AudioRoutingMatrix(this.context);
+    this.modulationMatrix = new ModulationMatrix(this.context);
     this.compressor = this.context.createDynamicsCompressor();
     this.compressor.threshold.value = -4; this.compressor.knee.value = 0; this.compressor.ratio.value = 12;
     this.compressor.attack.value = 0.003; this.compressor.release.value = 0.15;
@@ -58,14 +69,18 @@ export class AudioEngine {
     this.analyser.fftSize = 1024;
 
     this.keyboardVoices = Array.from({ length: 9 }, () => {
-      const mixer = this.context.createGain();
-      const envelope = new EnvelopeProcessor(this.context);
-      mixer.connect(envelope.input);
-      envelope.output.connect(this.filter.input);
+      const sources = Array.from({ length: 3 }, () => {
+        const mixer = this.context.createGain();
+        const envelope = new EnvelopeProcessor(this.context);
+        mixer.connect(envelope.input);
+        envelope.output.connect(this.sourceBus);
+        return { oscillator: new OscillatorVoice(this.context, mixer), envelope };
+      });
       return {
         key: null, held: false, noteFrequency: 0,
-        oscillators: Array.from({ length: 3 }, () => new OscillatorVoice(this.context, mixer)),
-        envelope, releaseTimer: null, age: 0,
+        oscillators: sources.map(source => source.oscillator),
+        envelopes: sources.map(source => source.envelope),
+        releaseTimer: null, age: 0,
       };
     });
 
@@ -74,9 +89,36 @@ export class AudioEngine {
 
     this.sourceBus.connect(this.envelope.input);
     this.envelope.output.connect(this.filter.input);
+    this.inputEnvelope.output.connect(this.sourceBus);
+    this.samplerEnvelope.output.connect(this.sourceBus);
+    this.registerMatrixEndpoints();
     this.filter.output.connect(this.temporalFracture.input);
     this.temporalFracture.output.connect(this.compressor);
     this.compressor.connect(this.master); this.master.connect(this.analyser); this.analyser.connect(this.context.destination);
+  }
+
+  private registerMatrixEndpoints() {
+    this.audioMatrix.register('source.mix', this.sourceBus);
+    this.audioMatrix.register('envelope.global.in', this.envelope.input);
+    this.audioMatrix.register('envelope.global.out', this.envelope.output);
+    this.audioMatrix.register('filter.in', this.filter.input);
+    this.audioMatrix.register('filter.out', this.filter.output);
+    this.audioMatrix.register('temporal-fracture.in', this.temporalFracture.input);
+    this.audioMatrix.register('temporal-fracture.out', this.temporalFracture.output);
+    this.audioMatrix.register('master.out', this.master);
+    this.modulationMatrix.registerSource('lfo.1', this.lfo);
+    this.modulationMatrix.registerParameter('filter.cutoff', this.filter.input.frequency, { minimum: 20, maximum: 20000 });
+    this.modulationMatrix.registerParameter('filter.resonance', this.filter.input.Q, { minimum: 0.1, maximum: 18 });
+    this.modulationMatrix.registerParameter('temporal-fracture.delay', this.temporalFracture.delayTimeParam, { minimum: 0.015, maximum: 0.75 });
+    this.modulationMatrix.registerParameter('temporal-fracture.rate', this.temporalFracture.rateParam, { minimum: 0.1, maximum: 18 });
+  }
+
+  registerModulationSource(id: string, node: AudioNode) {
+    this.modulationMatrix.registerSource(id, node);
+  }
+
+  registerModulationParameter(id: string, parameter: AudioParam, minimum: number, maximum: number) {
+    this.modulationMatrix.registerParameter(id, parameter, { minimum, maximum });
   }
 
   get state() { return this.context.state; }
@@ -99,7 +141,9 @@ export class AudioEngine {
 
   configure(s: EngineSettings) {
     if (this.disposed) return;
-    this.keyboardVoices.forEach(voice => voice.envelope.configure(s.envelope));
+    this.keyboardVoices.forEach(voice => voice.envelopes.forEach((envelope, index) => envelope.configure([s.sourceEnvelopes.osc1, s.sourceEnvelopes.osc2, s.sourceEnvelopes.osc3][index])));
+    this.inputEnvelope.configure(s.sourceEnvelopes.input);
+    this.samplerEnvelope.configure(s.sourceEnvelopes.sampler);
     // Only touch oscillator nodes when oscillator parameters actually changed.
     // ADSR and processor edits therefore cannot restart or disturb active oscillators.
     s.oscillators.forEach((setting, index) => {
@@ -139,21 +183,21 @@ export class AudioEngine {
       ?? this.keyboardVoices.reduce((oldest, candidate) => candidate.age < oldest.age ? candidate : oldest);
     if (voice.releaseTimer) clearTimeout(voice.releaseTimer);
     voice.releaseTimer = null;
-    voice.envelope.resetForNote();
+    voice.envelopes.forEach(envelope => envelope.resetForNote());
     voice.key = key; voice.held = true; voice.noteFrequency = frequency; voice.age = ++this.voiceAge;
-    voice.envelope.configure(settings.envelope);
+    voice.envelopes.forEach((envelope, index) => envelope.configure([settings.sourceEnvelopes.osc1, settings.sourceEnvelopes.osc2, settings.sourceEnvelopes.osc3][index]));
     voice.oscillators.forEach((oscillator, i) => {
       const setting = settings.oscillators[i];
       if (setting) oscillator.configureNote(setting, frequency * setting.frequency / 110);
     });
-    voice.envelope.gateOn();
+    voice.envelopes.forEach(envelope => envelope.gateOn());
   }
 
   noteOff(key: string, release: number) {
     const voice = this.keyboardVoices.find(candidate => candidate.key === key && candidate.held);
     if (!voice) return;
     voice.held = false;
-    voice.envelope.gateOff();
+    voice.envelopes.forEach(envelope => envelope.gateOff());
     voice.releaseTimer = setTimeout(() => {
       if (voice.key === key && !voice.held) {
         voice.oscillators.forEach(oscillator => oscillator.configureNote({ frequency: 0, waveform: 'sine', phase: 0, level: 0, enabled: false }, 0));
@@ -169,7 +213,7 @@ export class AudioEngine {
   async connectMicrophone(deviceId?: string) {
     this.assertAlive(); await this.start(); await this.disconnectMicrophone();
     const stream = await navigator.mediaDevices.getUserMedia({ audio: deviceId ? { deviceId: { exact: deviceId } } : true });
-    this.microphone = stream; this.micSource = this.context.createMediaStreamSource(stream); this.micSource.connect(this.sourceBus);
+    this.microphone = stream; this.micSource = this.context.createMediaStreamSource(stream); this.micSource.connect(this.inputEnvelope.input);
   }
 
   async disconnectMicrophone() {
@@ -184,9 +228,9 @@ export class AudioEngine {
   async playFile(onEnded?: () => void) {
     if (!this.buffer) throw new Error('Load an audio file first.');
     await this.start(); this.stopFile();
-    const source = this.context.createBufferSource(); source.buffer = this.buffer; source.connect(this.sourceBus);
+    const source = this.context.createBufferSource(); source.buffer = this.buffer; source.connect(this.samplerEnvelope.input);
     source.onended = () => {
-      if (this.fileSource === source) { this.fileSource = null; this.envelope.gateOff(); onEnded?.(); }
+      if (this.fileSource === source) { this.fileSource = null; this.samplerEnvelope.gateOff(); onEnded?.(); }
       source.disconnect();
     };
     this.fileSource = source; source.start();
@@ -195,6 +239,7 @@ export class AudioEngine {
   stopFile() {
     if (!this.fileSource) return;
     this.fileSource.onended = null;
+    this.samplerEnvelope.gateOff();
     try { this.fileSource.stop(); } catch { /* already ended */ }
     this.fileSource.disconnect(); this.fileSource = null;
   }
@@ -210,11 +255,11 @@ export class AudioEngine {
     this.disposed = true; await this.disconnectMicrophone(); this.stopFile();
     this.keyboardVoices.forEach(voice => {
       if (voice.releaseTimer) clearTimeout(voice.releaseTimer);
-      voice.oscillators.forEach(oscillator => oscillator.dispose()); voice.envelope.dispose();
+      voice.oscillators.forEach(oscillator => oscillator.dispose()); voice.envelopes.forEach(envelope => envelope.dispose());
     });
     try { this.lfo.stop(); } catch { /* already stopped */ }
-    this.lfo.disconnect(); this.lfoDepth.disconnect(); this.envelope.dispose(); this.filter.dispose();
-    this.temporalFracture.dispose(); this.sourceBus.disconnect(); this.compressor.disconnect();
+    this.lfo.disconnect(); this.lfoDepth.disconnect(); this.envelope.dispose(); this.inputEnvelope.dispose(); this.samplerEnvelope.dispose(); this.filter.dispose();
+    this.temporalFracture.dispose(); this.audioMatrix.dispose(); this.modulationMatrix.dispose(); this.sourceBus.disconnect(); this.compressor.disconnect();
     this.master.disconnect(); this.analyser.disconnect(); await this.context.close();
   }
 
