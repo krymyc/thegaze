@@ -131,10 +131,14 @@ export class AudioEngine {
     this.assertAlive();
     let voice = this.keyboardVoices.find(candidate => candidate.key === key && candidate.held);
     if (voice) return;
-    voice = this.keyboardVoices.find(candidate => candidate.key === null)
+    // Reuse a voice already in its release tail before consuming another free slot.
+    // This prevents rapid playing/editing from leaving stale release envelopes occupying the pool.
+    voice = this.keyboardVoices.find(candidate => !candidate.held && candidate.key !== null)
+      ?? this.keyboardVoices.find(candidate => candidate.key === null)
       ?? this.keyboardVoices.reduce((oldest, candidate) => candidate.age < oldest.age ? candidate : oldest);
     if (voice.releaseTimer) clearTimeout(voice.releaseTimer);
     voice.releaseTimer = null;
+    voice.envelope.resetForNote();
     voice.key = key; voice.held = true; voice.noteFrequency = frequency; voice.age = ++this.voiceAge;
     voice.envelope.configure(settings.envelope);
     voice.oscillators.forEach((oscillator, i) => {
