@@ -86,17 +86,25 @@ export default function App() {
   useEffect(() => {
     const isEditable = (target: EventTarget | null) => {
       if (!(target instanceof HTMLElement)) return false;
-      return target.isContentEditable || target.closest('[contenteditable="true"]') !== null
-        || target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT';
+      if (target.isContentEditable || target.closest('[contenteditable="true"]')) return true;
+      if (target instanceof HTMLInputElement) return target.type !== 'range';
+      return target.tagName === 'TEXTAREA' || target.tagName === 'SELECT';
+    };
+    const keyIndex = (code: string) => {
+      const index = keyboardKeys.indexOf(code.replace(/^Key/, '').toLowerCase());
+      return code.startsWith('Key') ? index : -1;
     };
     const keydown = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.metaKey || event.altKey || isEditable(event.target)) return;
-      const index = keyboardKeys.indexOf(event.key.toLowerCase());
+      const index = keyIndex(event.code);
       if (index < 0 || event.repeat) return;
       event.preventDefault();
-      void triggerNote(event.key.toLowerCase(), index);
+      void triggerNote(keyboardKeys[index], index);
     };
-    const keyup = (event: KeyboardEvent) => releaseNote(event.key.toLowerCase());
+    const keyup = (event: KeyboardEvent) => {
+      const index = keyIndex(event.code);
+      if (index >= 0) releaseNote(keyboardKeys[index]);
+    };
     const clearHeld = () => {
       heldKeys.current.forEach(key => engineRef.current?.noteOff(key, settings.envelope.release));
       heldKeys.current.clear();
