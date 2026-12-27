@@ -3,8 +3,6 @@ import { AudioEngine } from './audio/AudioEngine';
 import type { EngineSettings } from './audio/AudioEngine';
 import type { FilterKind, Waveform } from './audio/types';
 import { defaultSettings } from './state/defaults';
-import { mapMidiNote } from './audio/NoteMapping';
-import type { MusicalScale } from './audio/NoteMapping';
 
 const waveforms: Waveform[] = ['sine', 'triangle', 'sawtooth', 'square'];
 const filterTypes: FilterKind[] = ['lowpass', 'highpass', 'bandpass', 'notch'];
