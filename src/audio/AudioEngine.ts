@@ -119,13 +119,13 @@ export class AudioEngine {
     this.modulationMatrix.registerSource('adsr.global', this.envelope.output, 'unipolar');
     this.modulationMatrix.registerSource('adsr.input', this.inputEnvelope.output, 'unipolar');
     this.modulationMatrix.registerSource('adsr.sampler', this.samplerEnvelope.output, 'unipolar');
+    this.modulationMatrix.registerSource('audio.mix', this.sourceBus, 'bipolar');
+    this.modulationMatrix.registerSource('processor.temporal-fracture', this.temporalFracture.output, 'bipolar');
     this.modulationMatrix.registerParameter('filter.cutoff', this.filter.input.frequency, { minimum: 20, maximum: 20000 });
     this.modulationMatrix.registerParameter('filter.resonance', this.filter.input.Q, { minimum: 0.1, maximum: 18 });
     this.modulationMatrix.registerParameter('temporal-fracture.delay', this.temporalFracture.delayTimeParam, { minimum: 0.015, maximum: 0.75 });
     this.modulationMatrix.registerParameter('temporal-fracture.rate', this.temporalFracture.rateParam, { minimum: 0.1, maximum: 18 });
-    this.modulationMatrix.registerParameter('oscillator.1.frequency', this.keyboardVoices[0].oscillators[0].oscillator.frequency, { minimum: 20, maximum: 20000 });
-    this.modulationMatrix.registerParameter('oscillator.2.frequency', this.keyboardVoices[0].oscillators[1].oscillator.frequency, { minimum: 20, maximum: 20000 });
-    this.modulationMatrix.registerParameter('oscillator.3.frequency', this.keyboardVoices[0].oscillators[2].oscillator.frequency, { minimum: 20, maximum: 20000 });
+    
     this.keyboardVoices.forEach((voice, voiceIndex) => {
       voice.envelopes.forEach((envelope, sourceIndex) => {
         const id = `voice.${voiceIndex}.osc${sourceIndex + 1}.envelope`;
@@ -133,6 +133,10 @@ export class AudioEngine {
         this.audioMatrix.register(id, envelope.output);
         this.audioMatrix.connect(route, id, 'source.mix');
         this.modulationMatrix.registerSource(id, envelope.output, 'unipolar');
+        const oscillator = voice.oscillators[sourceIndex];
+        this.modulationMatrix.registerParameter(`${id}.attack-level`, envelope.output.gain, { minimum: 0, maximum: 1 });
+        this.modulationMatrix.registerParameter(`${id}.frequency`, oscillator.oscillator.frequency, { minimum: 20, maximum: 20000 });
+        this.modulationMatrix.registerParameter(`${id}.level`, oscillator.level.gain, { minimum: 0, maximum: 0.35 });
       });
     });
   }
