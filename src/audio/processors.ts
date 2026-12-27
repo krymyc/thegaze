@@ -1,5 +1,4 @@
 import type { AudioProcessor, EnvelopeSettings, FilterKind, OscillatorSettings, TemporalFractureSettings, Waveform } from './types';
-import { WarpPitchProcessor } from './WarpPitchProcessor';
 
 const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
 
@@ -160,7 +159,7 @@ export class EnvelopeProcessor {
   readonly input: GainNode;
   readonly output: GainNode;
   private context: BaseAudioContext;
-  private settings: EnvelopeSettings = { enabled: true, attack: 0.03, decay: 0.25, sustain: 0.7, release: 0.4 };
+  private settings: EnvelopeSettings = { enabled: true, attack: 0, decay: 0.25, sustain: 0.7, release: 0.4 };
   private enabled = true;
   private gateHeld = false;
   private releasing = false;
@@ -199,7 +198,7 @@ export class EnvelopeProcessor {
     const parameter = this.output.gain;
     const time = this.context.currentTime;
     this.holdCurrentValue(time);
-    const attack = clamp(this.settings.attack, 0.005, 8);
+    const attack = clamp(this.settings.attack, 0, 8);
     const decay = clamp(this.settings.decay, 0.005, 8);
     parameter.linearRampToValueAtTime(1, time + attack);
     parameter.linearRampToValueAtTime(clamp(this.settings.sustain, 0, 1), time + attack + decay);
@@ -256,7 +255,6 @@ export class SourceProcessingChain {
   readonly output: GainNode;
   readonly filter: NativeFilterProcessor;
   readonly temporalFracture: TemporalFractureProcessor;
-  readonly warp: WarpPitchProcessor;
   private lfo: OscillatorNode;
   private lfoDepth: GainNode;
   private context: BaseAudioContext;
@@ -267,11 +265,10 @@ export class SourceProcessingChain {
     this.output = context.createGain();
     this.filter = new NativeFilterProcessor(context);
     this.temporalFracture = new TemporalFractureProcessor(context);
-    this.warp = new WarpPitchProcessor(context, { enabled: false, equation: 'linear', amount: 0, range: 24, mix: 1, power: 2, iterations: 4, chaos: 3.8 });
     this.lfo = context.createOscillator();
     this.lfoDepth = context.createGain();
-    this.input.connect(this.warp.input);
-    this.warp.output.connect(this.filter.input);
+    // WARP is intentionally excluded from the live graph until its DSP is redesigned.
+    this.input.connect(this.filter.input);
     this.filter.output.connect(this.temporalFracture.input);
     this.temporalFracture.output.connect(this.output);
     this.lfo.connect(this.lfoDepth);
@@ -283,7 +280,6 @@ export class SourceProcessingChain {
 
   configure(settings: SourceChainSettings) {
     this.filter.configure(settings.filter);
-    this.warp.configure(settings.warp);
     this.temporalFracture.configure(settings.temporalFracture);
     const now = this.context.currentTime;
     this.lfo.type = settings.lfo.waveform;
@@ -294,6 +290,6 @@ export class SourceProcessingChain {
   dispose() {
     try { this.lfo.stop(); } catch { /* already stopped */ }
     this.input.disconnect(); this.output.disconnect(); this.lfo.disconnect(); this.lfoDepth.disconnect();
-    this.warp.dispose(); this.filter.dispose(); this.temporalFracture.dispose();
+    this.filter.dispose(); this.temporalFracture.dispose();
   }
 }
