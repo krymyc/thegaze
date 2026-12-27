@@ -226,3 +226,53 @@ export class EnvelopeProcessor {
 
   dispose() { this.input.disconnect(); this.output.disconnect(); }
 }
+
+export interface SourceChainSettings {
+  lfo: { enabled: boolean; waveform: OscillatorType; rate: number; depth: number };
+  filter: { frequency: number; resonance: number; type: FilterKind };
+  temporalFracture: TemporalFractureSettings;
+}
+
+/** Independent per-source processing path: LFO -> filter -> Temporal Fracture. */
+export class SourceProcessingChain {
+  readonly input: GainNode;
+  readonly output: GainNode;
+  readonly filter: NativeFilterProcessor;
+  readonly temporalFracture: TemporalFractureProcessor;
+  private lfo: OscillatorNode;
+  private lfoDepth: GainNode;
+  private context: BaseAudioContext;
+
+  constructor(context: BaseAudioContext, id: string) {
+    this.context = context;
+    this.input = context.createGain();
+    this.output = context.createGain();
+    this.filter = new NativeFilterProcessor(context);
+    this.temporalFracture = new TemporalFractureProcessor(context);
+    this.lfo = context.createOscillator();
+    this.lfoDepth = context.createGain();
+    this.input.connect(this.filter.input);
+    this.filter.output.connect(this.temporalFracture.input);
+    this.temporalFracture.output.connect(this.output);
+    this.lfo.connect(this.lfoDepth);
+    this.lfoDepth.connect(this.filter.input.frequency);
+    this.lfo.frequency.value = 2;
+    this.lfoDepth.gain.value = 0;
+    this.lfo.start();
+  }
+
+  configure(settings: SourceChainSettings) {
+    this.filter.configure(settings.filter);
+    this.temporalFracture.configure(settings.temporalFracture);
+    const now = this.context.currentTime;
+    this.lfo.type = settings.lfo.waveform;
+    this.lfo.frequency.setTargetAtTime(Math.max(0.01, settings.lfo.rate), now, 0.02);
+    this.lfoDepth.gain.setTargetAtTime(settings.lfo.enabled ? Math.min(8000, settings.lfo.depth * settings.filter.frequency * 0.8) : 0, now, 0.03);
+  }
+
+  dispose() {
+    try { this.lfo.stop(); } catch { /* already stopped */ }
+    this.input.disconnect(); this.output.disconnect(); this.lfo.disconnect(); this.lfoDepth.disconnect();
+    this.filter.dispose(); this.temporalFracture.dispose();
+  }
+}
