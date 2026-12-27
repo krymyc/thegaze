@@ -231,6 +231,7 @@ export interface SourceChainSettings {
   lfo: { enabled: boolean; waveform: OscillatorType; rate: number; depth: number };
   filter: { frequency: number; resonance: number; type: FilterKind };
   temporalFracture: TemporalFractureSettings;
+  warp: WarpSettings;
 }
 
 /** Independent per-source processing path: LFO -> filter -> Temporal Fracture. */
@@ -239,6 +240,7 @@ export class SourceProcessingChain {
   readonly output: GainNode;
   readonly filter: NativeFilterProcessor;
   readonly temporalFracture: TemporalFractureProcessor;
+  readonly warp: WarpPitchProcessor;
   private lfo: OscillatorNode;
   private lfoDepth: GainNode;
   private context: BaseAudioContext;
@@ -249,9 +251,11 @@ export class SourceProcessingChain {
     this.output = context.createGain();
     this.filter = new NativeFilterProcessor(context);
     this.temporalFracture = new TemporalFractureProcessor(context);
+    this.warp = new WarpPitchProcessor(context, { enabled: false, equation: 'linear', amount: 0, range: 24, mix: 1, power: 2, iterations: 4, chaos: 3.8 });
     this.lfo = context.createOscillator();
     this.lfoDepth = context.createGain();
-    this.input.connect(this.filter.input);
+    this.input.connect(this.warp.input);
+    this.warp.output.connect(this.filter.input);
     this.filter.output.connect(this.temporalFracture.input);
     this.temporalFracture.output.connect(this.output);
     this.lfo.connect(this.lfoDepth);
@@ -263,6 +267,7 @@ export class SourceProcessingChain {
 
   configure(settings: SourceChainSettings) {
     this.filter.configure(settings.filter);
+    this.warp.configure(settings.warp);
     this.temporalFracture.configure(settings.temporalFracture);
     const now = this.context.currentTime;
     this.lfo.type = settings.lfo.waveform;
@@ -273,6 +278,6 @@ export class SourceProcessingChain {
   dispose() {
     try { this.lfo.stop(); } catch { /* already stopped */ }
     this.input.disconnect(); this.output.disconnect(); this.lfo.disconnect(); this.lfoDepth.disconnect();
-    this.filter.dispose(); this.temporalFracture.dispose();
+    this.warp.dispose(); this.filter.dispose(); this.temporalFracture.dispose();
   }
 }
