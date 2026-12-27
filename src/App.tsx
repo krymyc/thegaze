@@ -76,7 +76,8 @@ export default function App() {
     if (!next) {
       next = new AudioEngine(); next.configure(settings); engineRef.current = next; setEngine(next);
     }
-    await next.start(); setRunning(true); setError(''); return next;
+    if (next.state !== 'running') await next.start();
+    setRunning(true); setError(''); return next;
   }, [settings]);
 
   useEffect(() => { engine?.configure(settings); }, [engine, settings]);
@@ -104,9 +105,21 @@ export default function App() {
     setPressedKeys([...heldKeys.current]);
     const midi = 21 + octave * 12 + index;
     const mappedMidi = midi;
-    try {
-      const audio = await ensureEngine();
+    const play = (audio: AudioEngine) => {
       if (heldKeys.current.has(key)) audio.noteOn(key, mappedMidi, settings, tie, tieGlideMs);
+    };
+    try {
+      const current = engineRef.current;
+      if (current?.state === 'running') {
+        // Keep the hot path synchronous: no Promise/resume round-trip per note.
+        play(current);
+      } else {
+        void ensureEngine().then(play).catch(e => {
+          heldKeys.current.delete(key);
+          setPressedKeys([...heldKeys.current]);
+          setError(e instanceof Error ? e.message : 'Could not play keyboard note.');
+        });
+      }
     } catch (e) {
       heldKeys.current.delete(key);
       setPressedKeys([...heldKeys.current]);
@@ -174,16 +187,11 @@ export default function App() {
       const current = step % 16;
       setSequenceStep(current);
       if (sequenceSteps[current]) {
-        try {
-          const audio = await ensureEngine();
-          if (cancelled) return;
+        const audio = engineRef.current;
+        if (audio?.state === 'running') {
           const midi = 21 + octave * 12 + (current % 12);
           audio.noteOn(sequenceKey, midi, settings, false);
           releaseTimer = setTimeout(() => engineRef.current?.noteOff(sequenceKey, 0.015), stepDuration * 0.82);
-        } catch (e) {
-          setSequencePlaying(false);
-          setError(e instanceof Error ? e.message : 'Sequencer could not start.');
-          return;
         }
       }
       step += 1;
@@ -254,7 +262,10 @@ export default function App() {
       <article className={'input-card ' + (fileLoaded ? 'active-input' : '')}><div className="input-symbol">▤</div><div className="input-copy"><b>AUDIO FILE</b><span title={fileName}>{fileName}</span></div><input ref={fileInput} hidden type="file" accept="audio/*,.wav,.mp3,.ogg,.flac,.m4a" onChange={e => void loadFile(e.target.files?.[0])}/><button className="small-action" onClick={() => fileInput.current?.click()}>{fileLoaded ? 'CHANGE FILE' : 'LOAD FILE'}</button><button className="file-play" disabled={!fileLoaded} onClick={() => void toggleFile()}>{filePlaying ? 'STOP' : 'PLAY'}</button></article></div>
     </section>
 
-    <section className="panel keyboard-panel"><SectionTitle index="KEYBOARD" title="KEYBOARD" note="COMPUTER INPUT / POLYPHONIC NOTE TRIGGER"/><div className="keyboard-top"><p>Chromatic keys: A W S E D F T G Y H U J · release to stop</p><button type="button" className={"tie-switch " + (tie ? "active" : "")} aria-pressed={tie} onClick={() => setTie(value => !value)} title="Legato: enlaza notas sin reiniciar el ADSR" >TIE {tie ? "ON" : "OFF"}</button>{range('TIE GLIDE', tieGlideMs, 0, 1000, 5, setTieGlideMs, tieGlideMs === 0 ? 'INSTANT' : `${tieGlideMs} ms`)}<label>OCTAVE <select aria-label="Keyboard octave" value={octave} onChange={event => setOctave(Number(event.target.value))}>{Array.from({ length: 7 }, (_, i) => i + 1).map(value => <option key={value} value={value}>{value}</option>)}</select></label></div><div className="keybed" aria-label={`Keyboard octave ${octave}`}>{keyboardKeys.map((key, index) => <button type="button" key={key} className={'computer-key ' + (blackKeyIndexes.has(index) ? 'black-key' : 'white-key') + (pressedKeys.includes(key) ? ' pressed' : '')} aria-label={`Play ${midiLabel(21 + octave * 12 + index)}`} onPointerDown={event => { event.preventDefault(); void triggerNote(key, index); }} onPointerUp={() => releaseNote(key)} onPointerLeave={() => releaseNote(key)} onPointerCancel={() => releaseNote(key)}><b>{key.toUpperCase()}</b><span>{midiLabel(21 + octave * 12 + index)}</span></button>)}</div><div className="step-sequencer"><div className="sequencer-heading"><div><b>16-STEP SEQUENCER</b><span>CHROMATIC NOTE TRIGGER · ONE OCTAVE</span></div><div className="sequencer-transport"><label>BPM <input aria-label="Sequencer tempo BPM" type="number" min="40" max="240" value={sequenceBpm} onChange={event => setSequenceBpm(Math.max(40, Math.min(240, Number(event.target.value) || 120)))}/></label><button type="button" className={sequencePlaying ? 'sequencer-stop' : 'sequencer-play'} onClick={() => { setSequenceStep(-1); setSequencePlaying(value => !value); }}>{sequencePlaying ? 'STOP' : 'PLAY'}</button><button type="button" className="sequencer-clear" onClick={() => setSequenceSteps(Array(16).fill(false))}>CLEAR</button></div></div><div className="sequencer-steps" aria-label="16 step sequencer">{sequenceSteps.map((active, index) => <button type="button" key={index} aria-label={`Step ${index + 1} ${active ? 'active' : 'inactive'}`} aria-pressed={active} className={'sequencer-step ' + (active ? 'active' : '') + (sequenceStep === index ? ' current' : '')} onClick={() => setSequenceSteps(steps => steps.map((step, stepIndex) => stepIndex === index ? !step : step))}><small>{String(index + 1).padStart(2, '0')}</small><i/></button>)}</div></div></section>
+    <section className="panel keyboard-panel"><SectionTitle index="KEYBOARD" title="KEYBOARD" note="COMPUTER INPUT / POLYPHONIC NOTE TRIGGER"/><div className="keyboard-top"><p>Chromatic keys: A W S E D F T G Y H U J · release to stop</p><button type="button" className={"tie-switch " + (tie ? "active" : "")} aria-pressed={tie} onClick={() => setTie(value => !value)} title="Legato: enlaza notas sin reiniciar el ADSR" >TIE {tie ? "ON" : "OFF"}</button>{range('TIE GLIDE', tieGlideMs, 0, 1000, 5, setTieGlideMs, tieGlideMs === 0 ? 'INSTANT' : `${tieGlideMs} ms`)}<label>OCTAVE <select aria-label="Keyboard octave" value={octave} onChange={event => setOctave(Number(event.target.value))}>{Array.from({ length: 7 }, (_, i) => i + 1).map(value => <option key={value} value={value}>{value}</option>)}</select></label></div><div className="keybed" aria-label={`Keyboard octave ${octave}`}>{keyboardKeys.map((key, index) => <button type="button" key={key} className={'computer-key ' + (blackKeyIndexes.has(index) ? 'black-key' : 'white-key') + (pressedKeys.includes(key) ? ' pressed' : '')} aria-label={`Play ${midiLabel(21 + octave * 12 + index)}`} onPointerDown={event => { event.preventDefault(); void triggerNote(key, index); }} onPointerUp={() => releaseNote(key)} onPointerLeave={() => releaseNote(key)} onPointerCancel={() => releaseNote(key)}><b>{key.toUpperCase()}</b><span>{midiLabel(21 + octave * 12 + index)}</span></button>)}</div><div className="step-sequencer"><div className="sequencer-heading"><div><b>16-STEP SEQUENCER</b><span>CHROMATIC NOTE TRIGGER · ONE OCTAVE</span></div><div className="sequencer-transport"><label>BPM <input aria-label="Sequencer tempo BPM" type="number" min="40" max="240" value={sequenceBpm} onChange={event => setSequenceBpm(Math.max(40, Math.min(240, Number(event.target.value) || 120)))}/></label><button type="button" className={sequencePlaying ? 'sequencer-stop' : 'sequencer-play'} onClick={() => {
+        if (sequencePlaying) { setSequencePlaying(false); setSequenceStep(-1); return; }
+        void ensureEngine().then(() => { setSequenceStep(-1); setSequencePlaying(true); }).catch(e => setError(e instanceof Error ? e.message : 'Sequencer could not start.'));
+      }}>{sequencePlaying ? 'STOP' : 'PLAY'}</button><button type="button" className="sequencer-clear" onClick={() => setSequenceSteps(Array(16).fill(false))}>CLEAR</button></div></div><div className="sequencer-steps" aria-label="16 step sequencer">{sequenceSteps.map((active, index) => <button type="button" key={index} aria-label={`Step ${index + 1} ${active ? 'active' : 'inactive'}`} aria-pressed={active} className={'sequencer-step ' + (active ? 'active' : '') + (sequenceStep === index ? ' current' : '')} onClick={() => setSequenceSteps(steps => steps.map((step, stepIndex) => stepIndex === index ? !step : step))}><small>{String(index + 1).padStart(2, '0')}</small><i/></button>)}</div></div></section>
 
     <section className="panel control-panel"><SectionTitle index="02" title="CONTROL" note="AMPLITUDE / MODULATION / RESPONSE"/><div className="control-source-picker"><span>EDIT SOURCE CHAIN</span>{([{id:'osc1',label:'OSC 1'},{id:'osc2',label:'OSC 2'},{id:'osc3',label:'OSC 3'},{id:'input',label:'INPUT'},{id:'sampler',label:'SAMPLE'},{id:'global',label:'GLOBAL'}] as const).map(source => <button key={source.id} className={selectedControlSource === source.id ? 'selected' : ''} onClick={() => { setSelectedControlSource(source.id); setSelectedEnvelope(source.id); setSelectedProcessingSource(source.id); }}>{source.label}</button>)}</div><div className="control-grid"><article className="submodule"><div className="sub-head"><h3>ADSR ENVELOPE · {selectedEnvelope.toUpperCase()}</h3><button className={'text-switch ' + (activeEnvelope.enabled ? 'switch-on' : '')} onClick={() => patchEnvelope({ enabled: !activeEnvelope.enabled })}>{activeEnvelope.enabled ? 'ACTIVE' : 'BYPASSED'}</button></div><div className="wave-pills envelope-pills" aria-label="Select ADSR source">{(['osc1', 'osc2', 'osc3', 'input', 'sampler', 'global'] as const).map(source => <button type="button" title={source === 'osc1' ? 'Oscillator 1' : source === 'osc2' ? 'Oscillator 2' : source === 'osc3' ? 'Oscillator 3' : source === 'input' ? 'External input' : source === 'sampler' ? 'Audio file' : 'Global envelope'} key={source} className={selectedEnvelope === source ? 'selected' : ''} onClick={() => setSelectedEnvelope(source)}>{source === 'osc1' ? 'OSC 1' : source === 'osc2' ? 'OSC 2' : source === 'osc3' ? 'OSC 3' : source === 'input' ? 'INPUT' : source === 'sampler' ? 'FILE' : 'GLOBAL'}</button>)}</div><div className="envelope-shape"><svg viewBox="0 0 500 110" preserveAspectRatio="none"><path className="shape-grid" d="M0 90H500M0 55H500M0 20H500M100 0V110M200 0V110M300 0V110M400 0V110"/><path className="shape-line" d={`M0 90L${Math.max(28, activeEnvelope.attack * 80 + 20)} 12L${Math.max(28, activeEnvelope.attack * 80 + 20) + activeEnvelope.decay * 50} ${90 - activeEnvelope.sustain * 68}H390L500 90`}/></svg></div><div className="four-ranges">{range('ATTACK', activeEnvelope.attack, 0.005, 3, 0.005, v => patchEnvelope({ attack: v }), `${activeEnvelope.attack.toFixed(2)} s`)}{range('DECAY', activeEnvelope.decay, 0.005, 4, 0.005, v => patchEnvelope({ decay: v }), `${activeEnvelope.decay.toFixed(2)} s`)}{range('SUSTAIN', activeEnvelope.sustain, 0, 1, 0.01, v => patchEnvelope({ sustain: v }), `${Math.round(activeEnvelope.sustain * 100)}%`)}{range('RELEASE', activeEnvelope.release, 0.005, 8, 0.005, v => patchEnvelope({ release: v }), `${activeEnvelope.release.toFixed(2)} s`)}</div></article>
       <article className="submodule"><div className="sub-head"><h3>LFO</h3><button className={'text-switch ' + (activeLfo.enabled ? 'switch-on' : '')} onClick={() => patchLfo({ enabled: !activeLfo.enabled })}>{activeLfo.enabled ? 'ACTIVE' : 'BYPASSED'}</button></div><p className="sub-description">LOW FREQUENCY OSCILLATOR → FILTER CUTOFF</p><div className="lfo-select">{waveforms.map(w => <button key={w} className={activeLfo.waveform === w ? 'selected' : ''} onClick={() => patchLfo({ waveform: w })}>{w === 'sawtooth' ? 'SAW' : w.toUpperCase()}</button>)}</div>{range('RATE', activeLfo.rate, 0.05, 20, 0.05, v => patchLfo({ rate: v }), `${activeLfo.rate.toFixed(2)} Hz`)}{range('DEPTH', activeLfo.depth, 0, 1, 0.01, v => patchLfo({ depth: v }), `${Math.round(activeLfo.depth * 100)}%`)}</article></div>
