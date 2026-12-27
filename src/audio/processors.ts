@@ -243,7 +243,7 @@ export class SourceProcessingChain {
   private lfoDepth: GainNode;
   private context: BaseAudioContext;
 
-  constructor(context: BaseAudioContext, id: string) {
+  constructor(context: BaseAudioContext) {
     this.context = context;
     this.input = context.createGain();
     this.output = context.createGain();
