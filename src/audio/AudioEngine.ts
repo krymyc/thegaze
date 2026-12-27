@@ -27,6 +27,7 @@ export class AudioEngine {
   private sourceBus: GainNode;
   private keyboardVoices: KeyboardVoice[];
   private voiceAge = 0;
+  private oscillatorSettings: OscillatorSettings[] = [];
   private envelope: EnvelopeProcessor;
   private filter: NativeFilterProcessor;
   private temporalFracture: TemporalFractureProcessor;
@@ -97,12 +98,21 @@ export class AudioEngine {
 
   configure(s: EngineSettings) {
     if (this.disposed) return;
-    this.keyboardVoices.forEach(voice => {
-      voice.envelope.configure(s.envelope);
-      voice.oscillators.forEach((oscillator, i) => {
-        const setting = s.oscillators[i];
-        if (setting && voice.noteFrequency > 0) oscillator.configureNote(setting, voice.noteFrequency * setting.frequency / 110);
+    this.keyboardVoices.forEach(voice => voice.envelope.configure(s.envelope));
+    // Only touch oscillator nodes when oscillator parameters actually changed.
+    // ADSR and processor edits therefore cannot restart or disturb active oscillators.
+    s.oscillators.forEach((setting, index) => {
+      const previous = this.oscillatorSettings[index];
+      const changed = !previous || previous.frequency !== setting.frequency
+        || previous.waveform !== setting.waveform || previous.phase !== setting.phase
+        || previous.level !== setting.level || previous.enabled !== setting.enabled;
+      if (!changed) return;
+      this.keyboardVoices.forEach(voice => {
+        if (voice.noteFrequency > 0) {
+          voice.oscillators[index]?.configureNote(setting, voice.noteFrequency * setting.frequency / 110);
+        }
       });
+      this.oscillatorSettings[index] = { ...setting };
     });
     this.envelope.configure(s.envelope);
     this.filter.configure(s.filter);
