@@ -25,6 +25,7 @@ export default function App() {
   const [level, setLevel] = useState(0);
   const [error, setError] = useState('');
   const [octave, setOctave] = useState(4);
+  const [selectedEnvelope, setSelectedEnvelope] = useState<'osc1' | 'osc2' | 'osc3' | 'input' | 'sampler' | 'global'>('global');
   const [pressedKeys, setPressedKeys] = useState<string[]>([]);
   const heldKeys = useRef(new Set<string>());
   const engineRef = useRef<AudioEngine | null>(null);
@@ -33,6 +34,11 @@ export default function App() {
   const patch = <K extends keyof EngineSettings>(key: K, value: EngineSettings[K]) => setSettings(s => ({ ...s, [key]: value }));
   const patchOsc = (index: number, patchValue: Partial<EngineSettings['oscillators'][number]>) =>
     patch('oscillators', settings.oscillators.map((o, i) => i === index ? { ...o, ...patchValue } : o));
+  const activeEnvelope = selectedEnvelope === 'global' ? settings.envelope : settings.sourceEnvelopes[selectedEnvelope];
+  const patchEnvelope = (value: Partial<EngineSettings['envelope']>) => {
+    if (selectedEnvelope === 'global') patch('envelope', { ...settings.envelope, ...value });
+    else patch('sourceEnvelopes', { ...settings.sourceEnvelopes, [selectedEnvelope]: { ...settings.sourceEnvelopes[selectedEnvelope], ...value } });
+  };
 
   const ensureEngine = useCallback(async () => {
     let next = engineRef.current;
@@ -79,9 +85,9 @@ export default function App() {
 
   const releaseNote = useCallback((key: string) => {
     if (!heldKeys.current.delete(key)) return;
-    engineRef.current?.noteOff(key, settings.envelope.release);
+    engineRef.current?.noteOff(key, activeEnvelope.release);
     setPressedKeys([...heldKeys.current]);
-  }, [settings.envelope.release]);
+  }, [activeEnvelope.release]);
 
   useEffect(() => {
     const isEditable = (target: EventTarget | null) => {
@@ -106,7 +112,7 @@ export default function App() {
       if (index >= 0) releaseNote(keyboardKeys[index]);
     };
     const clearHeld = () => {
-      heldKeys.current.forEach(key => engineRef.current?.noteOff(key, settings.envelope.release));
+      heldKeys.current.forEach(key => engineRef.current?.noteOff(key, activeEnvelope.release));
       heldKeys.current.clear();
       setPressedKeys([]);
     };
@@ -120,7 +126,7 @@ export default function App() {
       window.removeEventListener('blur', clearHeld);
       document.removeEventListener('visibilitychange', clearHeld);
     };
-  }, [releaseNote, settings.envelope.release, triggerNote]);
+  }, [releaseNote, activeEnvelope.release, triggerNote]);
 
   const toggleRun = async () => {
     try {
@@ -179,7 +185,7 @@ export default function App() {
 
     <section className="panel keyboard-panel"><SectionTitle index="KEYBOARD" title="KEYBOARD" note="COMPUTER INPUT / POLYPHONIC NOTE TRIGGER"/><div className="keyboard-top"><p>Hold A through L to play · release a key to release its note</p><label>OCTAVE <select aria-label="Keyboard octave" value={octave} onChange={event => setOctave(Number(event.target.value))}>{Array.from({ length: 7 }, (_, i) => i + 1).map(value => <option key={value} value={value}>{value}</option>)}</select></label></div><div className="keybed" aria-label={`Keyboard octave ${octave}`}>{keyboardKeys.map((key, index) => <button type="button" key={key} className={'computer-key ' + (pressedKeys.includes(key) ? 'pressed' : '')} aria-label={`Play ${keyboardNotes[index]} ${index < 3 ? octave : octave + 1}`} onPointerDown={event => { event.preventDefault(); void triggerNote(key, index); }} onPointerUp={() => releaseNote(key)} onPointerLeave={() => releaseNote(key)} onPointerCancel={() => releaseNote(key)}><b>{key.toUpperCase()}</b><span>{keyboardNotes[index]}{index < 3 ? octave : octave + 1}</span></button>)}</div></section>
 
-    <section className="panel control-panel"><SectionTitle index="02" title="CONTROL" note="AMPLITUDE / MODULATION / RESPONSE"/><div className="control-grid"><article className="submodule"><div className="sub-head"><h3>GLOBAL ADSR ENVELOPE</h3><span>FULL MIX AMPLITUDE CONTOUR</span></div><div className="envelope-shape"><svg viewBox="0 0 500 110" preserveAspectRatio="none"><path className="shape-grid" d="M0 90H500M0 55H500M0 20H500M100 0V110M200 0V110M300 0V110M400 0V110"/><path className="shape-line" d={`M0 90L${Math.max(28, settings.envelope.attack * 80 + 20)} 12L${Math.max(28, settings.envelope.attack * 80 + 20) + settings.envelope.decay * 50} ${90 - settings.envelope.sustain * 68}H390L500 90`}/></svg></div><div className="four-ranges">{range('ATTACK', settings.envelope.attack, 0.005, 3, 0.005, v => patch('envelope', { ...settings.envelope, attack: v }), `${settings.envelope.attack.toFixed(2)} s`)}{range('DECAY', settings.envelope.decay, 0.005, 4, 0.005, v => patch('envelope', { ...settings.envelope, decay: v }), `${settings.envelope.decay.toFixed(2)} s`)}{range('SUSTAIN', settings.envelope.sustain, 0, 1, 0.01, v => patch('envelope', { ...settings.envelope, sustain: v }), `${Math.round(settings.envelope.sustain * 100)}%`)}{range('RELEASE', settings.envelope.release, 0.005, 8, 0.005, v => patch('envelope', { ...settings.envelope, release: v }), `${settings.envelope.release.toFixed(2)} s`)}</div></article>
+    <section className="panel control-panel"><SectionTitle index="02" title="CONTROL" note="AMPLITUDE / MODULATION / RESPONSE"/><div className="control-grid"><article className="submodule"><div className="sub-head"><h3>ADSR ENVELOPE · {selectedEnvelope.toUpperCase()}</h3><span>{selectedEnvelope === 'global' ? 'FULL MIX AMPLITUDE CONTOUR' : 'SOURCE AMPLITUDE CONTOUR'}</span></div><div className="wave-pills envelope-pills">{(['osc1', 'osc2', 'osc3', 'input', 'sampler', 'global'] as const).map(source => <button key={source} className={selectedEnvelope === source ? 'selected' : ''} onClick={() => setSelectedEnvelope(source)}>{source === 'osc1' ? '1' : source === 'osc2' ? '2' : source === 'osc3' ? '3' : source === 'input' ? 'IN' : source === 'sampler' ? 'S' : 'G'}</button>)}</div><div className="envelope-shape"><svg viewBox="0 0 500 110" preserveAspectRatio="none"><path className="shape-grid" d="M0 90H500M0 55H500M0 20H500M100 0V110M200 0V110M300 0V110M400 0V110"/><path className="shape-line" d={`M0 90L${Math.max(28, activeEnvelope.attack * 80 + 20)} 12L${Math.max(28, activeEnvelope.attack * 80 + 20) + activeEnvelope.decay * 50} ${90 - activeEnvelope.sustain * 68}H390L500 90`}/></svg></div><div className="four-ranges">{range('ATTACK', activeEnvelope.attack, 0.005, 3, 0.005, v => patch('envelope', { ...settings.envelope, attack: v }), `${activeEnvelope.attack.toFixed(2)} s`)}{range('DECAY', activeEnvelope.decay, 0.005, 4, 0.005, v => patch('envelope', { ...settings.envelope, decay: v }), `${activeEnvelope.decay.toFixed(2)} s`)}{range('SUSTAIN', activeEnvelope.sustain, 0, 1, 0.01, v => patch('envelope', { ...settings.envelope, sustain: v }), `${Math.round(activeEnvelope.sustain * 100)}%`)}{range('RELEASE', activeEnvelope.release, 0.005, 8, 0.005, v => patch('envelope', { ...settings.envelope, release: v }), `${activeEnvelope.release.toFixed(2)} s`)}</div></article>
       <article className="submodule"><div className="sub-head"><h3>LFO</h3><button className={'text-switch ' + (settings.lfo.enabled ? 'switch-on' : '')} onClick={() => patch('lfo', { ...settings.lfo, enabled: !settings.lfo.enabled })}>{settings.lfo.enabled ? 'ACTIVE' : 'BYPASSED'}</button></div><p className="sub-description">LOW FREQUENCY OSCILLATOR → FILTER CUTOFF</p><div className="lfo-select">{waveforms.map(w => <button key={w} className={settings.lfo.waveform === w ? 'selected' : ''} onClick={() => patch('lfo', { ...settings.lfo, waveform: w })}>{w === 'sawtooth' ? 'SAW' : w.toUpperCase()}</button>)}</div>{range('RATE', settings.lfo.rate, 0.05, 20, 0.05, v => patch('lfo', { ...settings.lfo, rate: v }), `${settings.lfo.rate.toFixed(2)} Hz`)}{range('DEPTH', settings.lfo.depth, 0, 1, 0.01, v => patch('lfo', { ...settings.lfo, depth: v }), `${Math.round(settings.lfo.depth * 100)}%`)}</article></div>
       <article className="submodule filter-module"><div className="sub-head"><h3>DYNAMIC FILTER</h3><span>BIQUAD / REAL TIME</span></div><div className="filter-types">{filterTypes.map(t => <button key={t} className={settings.filter.type === t ? 'selected' : ''} onClick={() => patch('filter', { ...settings.filter, type: t })}>{t.toUpperCase()}</button>)}</div><div className="filter-ranges">{range('CUTOFF', settings.filter.frequency, 20, 20000, 1, v => patch('filter', { ...settings.filter, frequency: v }), `${Math.round(settings.filter.frequency)} Hz`)}{range('RESONANCE', settings.filter.resonance, 0.1, 18, 0.1, v => patch('filter', { ...settings.filter, resonance: v }), settings.filter.resonance.toFixed(1))}</div><div className="filter-response"><span>20 Hz</span><svg viewBox="0 0 420 55" preserveAspectRatio="none"><path d="M0 12H130Q164 12 184 25T226 45H420"/><line x1="190" y1="3" x2="190" y2="52"/></svg><span>20 kHz</span></div></article>
     </section>
