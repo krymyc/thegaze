@@ -22,6 +22,7 @@ interface KeyboardVoice {
   envelopes: EnvelopeProcessor[];
   releaseTimer: ReturnType<typeof setTimeout> | null;
   age: number;
+  releaseDuration: number;
 }
 
 /** Polyphonic note voices and external-source envelope feed a shared processor chain. */
@@ -79,7 +80,7 @@ export class AudioEngine {
         key: null, held: false, noteFrequency: 0,
         oscillators: sources.map(source => source.oscillator),
         envelopes: sources.map(source => source.envelope),
-        releaseTimer: null, age: 0,
+        releaseTimer: null, age: 0, releaseDuration: 0.4,
       };
     });
 
@@ -208,7 +209,9 @@ export class AudioEngine {
     voice.releaseTimer = null;
     voice.envelopes.forEach(envelope => envelope.resetForNote());
     voice.key = key; voice.held = true; voice.noteFrequency = frequency; voice.age = ++this.voiceAge;
-    voice.envelopes.forEach((envelope, index) => envelope.configure([settings.sourceEnvelopes.osc1, settings.sourceEnvelopes.osc2, settings.sourceEnvelopes.osc3][index]));
+    const sourceEnvelopeSettings = [settings.sourceEnvelopes.osc1, settings.sourceEnvelopes.osc2, settings.sourceEnvelopes.osc3];
+    voice.releaseDuration = Math.max(...sourceEnvelopeSettings.map(envelope => envelope.release));
+    voice.envelopes.forEach((envelope, index) => envelope.configure(sourceEnvelopeSettings[index]));
     voice.oscillators.forEach((oscillator, i) => {
       const setting = settings.oscillators[i];
       if (setting) oscillator.configureNote(setting, frequency * setting.frequency / 110);
@@ -226,7 +229,7 @@ export class AudioEngine {
         voice.oscillators.forEach(oscillator => oscillator.configureNote({ frequency: 0, waveform: 'sine', phase: 0, level: 0, enabled: false }, 0));
         voice.key = null; voice.noteFrequency = 0; voice.releaseTimer = null;
       }
-    }, Math.max(5, Math.min(12000, release * 1000 + 40)));
+    }, Math.max(5, Math.min(12000, Math.max(release, voice.releaseDuration) * 1000 + 40)));
   }
 
   releaseAllNotes(release: number) {
@@ -237,9 +240,11 @@ export class AudioEngine {
     this.assertAlive(); await this.start(); await this.disconnectMicrophone();
     const stream = await navigator.mediaDevices.getUserMedia({ audio: deviceId ? { deviceId: { exact: deviceId } } : true });
     this.microphone = stream; this.micSource = this.context.createMediaStreamSource(stream); this.micSource.connect(this.inputEnvelope.input);
+    this.inputEnvelope.gateOn();
   }
 
   async disconnectMicrophone() {
+    this.inputEnvelope.gateOff();
     this.micSource?.disconnect(); this.micSource = null;
     this.microphone?.getTracks().forEach(track => track.stop()); this.microphone = null;
   }
@@ -256,7 +261,7 @@ export class AudioEngine {
       if (this.fileSource === source) { this.fileSource = null; this.samplerEnvelope.gateOff(); onEnded?.(); }
       source.disconnect();
     };
-    this.fileSource = source; source.start();
+    this.fileSource = source; this.samplerEnvelope.gateOn(); source.start();
   }
 
   stopFile() {
