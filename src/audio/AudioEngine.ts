@@ -267,7 +267,9 @@ export class AudioEngine {
     this.audioMatrix.register('sampler.file', source);
     this.audioMatrix.connect('file-to-sampler-envelope', 'sampler.file', 'source.sampler.in');
     source.onended = () => {
-      if (this.fileSource === source) { this.fileSource = null; this.samplerEnvelope.gateOff(); onEnded?.(); }
+      if (this.fileSource === source) {
+        this.fileSource = null; this.audioMatrix.unregister('sampler.file'); this.samplerEnvelope.gateOff(); onEnded?.();
+      }
       source.disconnect();
     };
     this.fileSource = source; this.samplerEnvelope.gateOn(); source.start();
