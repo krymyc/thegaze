@@ -61,6 +61,28 @@ export default function App() {
     return () => { if (engineRef.current === engine) engineRef.current = null; void engine?.dispose(); };
   }, [engine]);
 
+  const triggerNote = useCallback(async (key: string, index: number) => {
+    if (heldKeys.current.has(key)) return;
+    heldKeys.current.add(key);
+    setPressedKeys([...heldKeys.current]);
+    const midi = 21 + octave * 12 + index;
+    const frequency = 440 * Math.pow(2, (midi - 69) / 12);
+    try {
+      const audio = await ensureEngine();
+      if (heldKeys.current.has(key)) audio.noteOn(key, frequency, settings);
+    } catch (e) {
+      heldKeys.current.delete(key);
+      setPressedKeys([...heldKeys.current]);
+      setError(e instanceof Error ? e.message : 'Could not play keyboard note.');
+    }
+  }, [ensureEngine, octave, settings]);
+
+  const releaseNote = useCallback((key: string) => {
+    if (!heldKeys.current.delete(key)) return;
+    engineRef.current?.noteOff(key, settings.envelope.release);
+    setPressedKeys([...heldKeys.current]);
+  }, [settings.envelope.release]);
+
   useEffect(() => {
     const isEditable = (target: EventTarget | null) => {
       if (!(target instanceof HTMLElement)) return false;
@@ -69,43 +91,28 @@ export default function App() {
     };
     const keydown = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.metaKey || event.altKey || isEditable(event.target)) return;
-      const key = event.key.toLowerCase();
-      const index = keyboardKeys.indexOf(key);
-      if (index < 0 || event.repeat || heldKeys.current.has(key)) return;
+      const index = keyboardKeys.indexOf(event.key.toLowerCase());
+      if (index < 0 || event.repeat) return;
       event.preventDefault();
-      heldKeys.current.add(key);
-      setPressedKeys([...heldKeys.current]);
-      const midi = 21 + octave * 12 + index;
-      const frequency = 440 * Math.pow(2, (midi - 69) / 12);
-      void (async () => {
-        try {
-          const audio = await ensureEngine();
-          if (heldKeys.current.has(key)) audio.noteOn(key, frequency, settings);
-        } catch (e) {
-          heldKeys.current.delete(key); setPressedKeys([...heldKeys.current]);
-          setError(e instanceof Error ? e.message : 'Could not play keyboard note.');
-        }
-      })();
+      void triggerNote(event.key.toLowerCase(), index);
     };
-    const release = (key: string) => {
-      if (!heldKeys.current.delete(key)) return;
-      engine?.noteOff(key, settings.envelope.release);
-      setPressedKeys([...heldKeys.current]);
-    };
-    const keyup = (event: KeyboardEvent) => release(event.key.toLowerCase());
+    const keyup = (event: KeyboardEvent) => releaseNote(event.key.toLowerCase());
     const clearHeld = () => {
-      heldKeys.current.forEach(key => engine?.noteOff(key, settings.envelope.release));
-      heldKeys.current.clear(); setPressedKeys([]);
+      heldKeys.current.forEach(key => engineRef.current?.noteOff(key, settings.envelope.release));
+      heldKeys.current.clear();
+      setPressedKeys([]);
     };
     window.addEventListener('keydown', keydown);
     window.addEventListener('keyup', keyup);
     window.addEventListener('blur', clearHeld);
     document.addEventListener('visibilitychange', clearHeld);
     return () => {
-      window.removeEventListener('keydown', keydown); window.removeEventListener('keyup', keyup);
-      window.removeEventListener('blur', clearHeld); document.removeEventListener('visibilitychange', clearHeld);
+      window.removeEventListener('keydown', keydown);
+      window.removeEventListener('keyup', keyup);
+      window.removeEventListener('blur', clearHeld);
+      document.removeEventListener('visibilitychange', clearHeld);
     };
-  }, [engine, ensureEngine, octave, settings]);
+  }, [releaseNote, settings.envelope.release, triggerNote]);
 
   const toggleRun = async () => {
     try {
@@ -120,7 +127,7 @@ export default function App() {
   const toggleGate = async () => {
     try {
       const audio = await ensureEngine();
-      if (gate) { audio.gateOff(); setGate(false); } else { audio.gateOn(); setGate(true); }
+      if (gate) { audio.noteOff('__manual_trigger__', settings.envelope.release); setGate(false); } else { audio.noteOn('__manual_trigger__', 110, settings); setGate(true); }
     } catch (e) { setError(e instanceof Error ? e.message : 'Could not trigger envelope.'); }
   };
   const toggleMic = async () => {
@@ -162,14 +169,14 @@ export default function App() {
       <article className={'input-card ' + (fileLoaded ? 'active-input' : '')}><div className="input-symbol">▤</div><div className="input-copy"><b>AUDIO FILE</b><span title={fileName}>{fileName}</span></div><input ref={fileInput} hidden type="file" accept="audio/*,.wav,.mp3,.ogg,.flac,.m4a" onChange={e => void loadFile(e.target.files?.[0])}/><button className="small-action" onClick={() => fileInput.current?.click()}>{fileLoaded ? 'CHANGE FILE' : 'LOAD FILE'}</button><button className="file-play" disabled={!fileLoaded} onClick={() => void toggleFile()}>{filePlaying ? 'STOP' : 'PLAY'}</button></article></div>
     </section>
 
-    <section className="panel keyboard-panel"><SectionTitle index="KEYBOARD" title="KEYBOARD" note="COMPUTER INPUT / POLYPHONIC NOTE TRIGGER"/><div className="keyboard-top"><p>Hold A through L to play · release a key to release its note</p><label>OCTAVE <select aria-label="Keyboard octave" value={octave} onChange={event => setOctave(Number(event.target.value))}>{Array.from({ length: 7 }, (_, i) => i + 1).map(value => <option key={value} value={value}>{value}</option>)}</select></label></div><div className="keybed" aria-label={`Keyboard octave ${octave}`}>{keyboardKeys.map((key, index) => <div key={key} className={'computer-key ' + (pressedKeys.includes(key) ? 'pressed' : '')}><b>{key.toUpperCase()}</b><span>{keyboardNotes[index]}{index < 3 ? octave : octave + 1}</span></div>)}</div></section>
+    <section className="panel keyboard-panel"><SectionTitle index="KEYBOARD" title="KEYBOARD" note="COMPUTER INPUT / POLYPHONIC NOTE TRIGGER"/><div className="keyboard-top"><p>Hold A through L to play · release a key to release its note</p><label>OCTAVE <select aria-label="Keyboard octave" value={octave} onChange={event => setOctave(Number(event.target.value))}>{Array.from({ length: 7 }, (_, i) => i + 1).map(value => <option key={value} value={value}>{value}</option>)}</select></label></div><div className="keybed" aria-label={`Keyboard octave ${octave}`}>{keyboardKeys.map((key, index) => <button type="button" key={key} className={'computer-key ' + (pressedKeys.includes(key) ? 'pressed' : '')} aria-label={`Play ${keyboardNotes[index]} ${index < 3 ? octave : octave + 1}`} onPointerDown={event => { event.preventDefault(); void triggerNote(key, index); }} onPointerUp={() => releaseNote(key)} onPointerLeave={() => releaseNote(key)} onPointerCancel={() => releaseNote(key)}><b>{key.toUpperCase()}</b><span>{keyboardNotes[index]}{index < 3 ? octave : octave + 1}</span></button>)}</div></section>
 
     <section className="panel control-panel"><SectionTitle index="02" title="CONTROL" note="AMPLITUDE / MODULATION / RESPONSE"/><div className="control-grid"><article className="submodule"><div className="sub-head"><h3>ADSR ENVELOPE</h3><span>AMPLITUDE CONTOUR</span></div><div className="envelope-shape"><svg viewBox="0 0 500 110" preserveAspectRatio="none"><path className="shape-grid" d="M0 90H500M0 55H500M0 20H500M100 0V110M200 0V110M300 0V110M400 0V110"/><path className="shape-line" d={`M0 90L${Math.max(28, settings.envelope.attack * 80 + 20)} 12L${Math.max(28, settings.envelope.attack * 80 + 20) + settings.envelope.decay * 50} ${90 - settings.envelope.sustain * 68}H390L500 90`}/></svg></div><div className="four-ranges">{range('ATTACK', settings.envelope.attack, 0.005, 3, 0.005, v => patch('envelope', { ...settings.envelope, attack: v }), `${settings.envelope.attack.toFixed(2)} s`)}{range('DECAY', settings.envelope.decay, 0.005, 4, 0.005, v => patch('envelope', { ...settings.envelope, decay: v }), `${settings.envelope.decay.toFixed(2)} s`)}{range('SUSTAIN', settings.envelope.sustain, 0, 1, 0.01, v => patch('envelope', { ...settings.envelope, sustain: v }), `${Math.round(settings.envelope.sustain * 100)}%`)}{range('RELEASE', settings.envelope.release, 0.005, 8, 0.005, v => patch('envelope', { ...settings.envelope, release: v }), `${settings.envelope.release.toFixed(2)} s`)}</div></article>
       <article className="submodule"><div className="sub-head"><h3>LFO</h3><button className={'text-switch ' + (settings.lfo.enabled ? 'switch-on' : '')} onClick={() => patch('lfo', { ...settings.lfo, enabled: !settings.lfo.enabled })}>{settings.lfo.enabled ? 'ACTIVE' : 'BYPASSED'}</button></div><p className="sub-description">LOW FREQUENCY OSCILLATOR → FILTER CUTOFF</p><div className="lfo-select">{waveforms.map(w => <button key={w} className={settings.lfo.waveform === w ? 'selected' : ''} onClick={() => patch('lfo', { ...settings.lfo, waveform: w })}>{w === 'sawtooth' ? 'SAW' : w.toUpperCase()}</button>)}</div>{range('RATE', settings.lfo.rate, 0.05, 20, 0.05, v => patch('lfo', { ...settings.lfo, rate: v }), `${settings.lfo.rate.toFixed(2)} Hz`)}{range('DEPTH', settings.lfo.depth, 0, 1, 0.01, v => patch('lfo', { ...settings.lfo, depth: v }), `${Math.round(settings.lfo.depth * 100)}%`)}</article></div>
       <article className="submodule filter-module"><div className="sub-head"><h3>DYNAMIC FILTER</h3><span>BIQUAD / REAL TIME</span></div><div className="filter-types">{filterTypes.map(t => <button key={t} className={settings.filter.type === t ? 'selected' : ''} onClick={() => patch('filter', { ...settings.filter, type: t })}>{t.toUpperCase()}</button>)}</div><div className="filter-ranges">{range('CUTOFF', settings.filter.frequency, 20, 20000, 1, v => patch('filter', { ...settings.filter, frequency: v }), `${Math.round(settings.filter.frequency)} Hz`)}{range('RESONANCE', settings.filter.resonance, 0.1, 18, 0.1, v => patch('filter', { ...settings.filter, resonance: v }), settings.filter.resonance.toFixed(1))}</div><div className="filter-response"><span>20 Hz</span><svg viewBox="0 0 420 55" preserveAspectRatio="none"><path d="M0 12H130Q164 12 184 25T226 45H420"/><line x1="190" y1="3" x2="190" y2="52"/></svg><span>20 kHz</span></div></article>
     </section>
 
-    <section className="panel process-panel"><SectionTitle index="03" title="PROCESS" note="ALIEN PROCESSING ENGINE / CLASSIC EFFECTS"/><p className="section-note">Experimental processors are reserved for the next implementation phase.</p><div className="architecture-grid">{['TEMPORAL FRACTURE', 'SPECTRAL MORPHOGENESIS', 'NON-EUCLIDEAN SPACE', 'ATTRACTOR ENGINE', 'ORACLE ENGINE', 'MUTATION MATRIX'].map((name, i) => <div className="architecture-node" key={name}><span>AE / 0{i + 1}</span><b>{name}</b><small>NOT IMPLEMENTED</small></div>)}</div><div className="effects-row"><b>CLASSIC EFFECTS</b><span>SIGNATURE REVERB</span><span>SIGNATURE DISTORTION</span><span>SIGNATURE DELAY</span><i>PLANNED</i></div></section>
+    <section className="panel process-panel"><SectionTitle index="03" title="PROCESS" note="ALIEN PROCESSING ENGINE / CLASSIC EFFECTS"/><p className="section-note">TEMPORAL FRACTURE IS ACTIVE · MODULATED TIME-SCATTER / CONTROLLED FEEDBACK</p><article className="submodule temporal-module"><div className="sub-head"><h3>TEMPORAL FRACTURE</h3><button className={'text-switch ' + (settings.temporalFracture.enabled ? 'switch-on' : '')} onClick={() => patch('temporalFracture', { ...settings.temporalFracture, enabled: !settings.temporalFracture.enabled })}>{settings.temporalFracture.enabled ? 'ACTIVE' : 'BYPASSED'}</button></div><p className="sub-description">MODULATED MICRO-DELAY · TEMPORAL SCATTER · REGENERATIVE FEEDBACK</p><div className="temporal-controls">{range('RATE', settings.temporalFracture.rate, 0.1, 18, 0.1, v => patch('temporalFracture', { ...settings.temporalFracture, rate: v }), `${settings.temporalFracture.rate.toFixed(1)} Hz`)}{range('FRAGMENT', settings.temporalFracture.fragment, 0.015, 0.75, 0.005, v => patch('temporalFracture', { ...settings.temporalFracture, fragment: v }), `${Math.round(settings.temporalFracture.fragment * 1000)} ms`)}{range('SCATTER', settings.temporalFracture.scatter, 0, 0.22, 0.001, v => patch('temporalFracture', { ...settings.temporalFracture, scatter: v }), `${Math.round(settings.temporalFracture.scatter * 1000)} ms`)}{range('FEEDBACK', settings.temporalFracture.feedback, 0, 0.72, 0.01, v => patch('temporalFracture', { ...settings.temporalFracture, feedback: v }), `${Math.round(settings.temporalFracture.feedback * 100)}%`)}{range('MIX', settings.temporalFracture.mix, 0, 1, 0.01, v => patch('temporalFracture', { ...settings.temporalFracture, mix: v }), `${Math.round(settings.temporalFracture.mix * 100)}%`)}</div></article><div className="architecture-grid">{['TEMPORAL FRACTURE', 'SPECTRAL MORPHOGENESIS', 'NON-EUCLIDEAN SPACE', 'ATTRACTOR ENGINE', 'ORACLE ENGINE', 'MUTATION MATRIX'].map((name, i) => <div className={'architecture-node ' + (i === 0 ? 'implemented-node' : '')} key={name}><span>AE / 0{i + 1}</span><b>{name}</b><small>{i === 0 ? 'IMPLEMENTED' : 'NOT IMPLEMENTED'}</small></div>)}</div><div className="effects-row"><b>CLASSIC EFFECTS</b><span>SIGNATURE REVERB</span><span>SIGNATURE DISTORTION</span><span>SIGNATURE DELAY</span><i>PLANNED</i></div></section>
 
     <section className="panel routing-panel"><SectionTitle index="04" title="ROUTING" note="SIGNAL PATH / PHASE 01"/><div className="route-flow"><div className="route-source"><span>INPUT SOURCES</span><b>OSC 01–03 · MIC · FILE</b></div><i className="route-line"/><div className="route-node">SOURCE MIXER</div><i className="route-line"/><div className="route-node">ADSR VCA</div><i className="route-line"/><div className="route-node">DYNAMIC FILTER</div><i className="route-line"/><div className="route-output">STEREO OUT</div></div><p className="route-caption">SERIAL ROUTE ACTIVE · PARALLEL ROUTING AND CONTROLLED FEEDBACK RESERVED FOR A LATER PHASE</p></section>
 
