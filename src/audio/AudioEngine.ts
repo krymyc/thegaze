@@ -111,6 +111,8 @@ export class AudioEngine {
     this.audioMatrix.register('analyser.in', this.analyser);
     this.audioMatrix.register('analyser.out', this.analyser);
     this.audioMatrix.register('audio.destination', this.context.destination);
+    this.audioMatrix.register('source.input.in', this.inputEnvelope.input);
+    this.audioMatrix.register('source.sampler.in', this.samplerEnvelope.input);
     this.audioMatrix.register('source.input', this.inputEnvelope.output);
     this.audioMatrix.register('source.sampler', this.samplerEnvelope.output);
     this.audioMatrix.connect('input-to-mix', 'source.input', 'source.mix');
@@ -249,6 +251,7 @@ export class AudioEngine {
 
   async disconnectMicrophone() {
     this.inputEnvelope.gateOff();
+    this.audioMatrix.unregister('input.microphone');
     this.micSource?.disconnect(); this.micSource = null;
     this.microphone?.getTracks().forEach(track => track.stop()); this.microphone = null;
   }
@@ -260,7 +263,9 @@ export class AudioEngine {
   async playFile(onEnded?: () => void) {
     if (!this.buffer) throw new Error('Load an audio file first.');
     await this.start(); this.stopFile();
-    const source = this.context.createBufferSource(); source.buffer = this.buffer; source.connect(this.samplerEnvelope.input);
+    const source = this.context.createBufferSource(); source.buffer = this.buffer;
+    this.audioMatrix.register('sampler.file', source);
+    this.audioMatrix.connect('file-to-sampler-envelope', 'sampler.file', 'source.sampler.in');
     source.onended = () => {
       if (this.fileSource === source) { this.fileSource = null; this.samplerEnvelope.gateOff(); onEnded?.(); }
       source.disconnect();
@@ -271,6 +276,7 @@ export class AudioEngine {
   stopFile() {
     if (!this.fileSource) return;
     this.fileSource.onended = null;
+    this.audioMatrix.unregister('sampler.file');
     this.samplerEnvelope.gateOff();
     try { this.fileSource.stop(); } catch { /* already ended */ }
     this.fileSource.disconnect(); this.fileSource = null;
