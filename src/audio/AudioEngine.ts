@@ -1,7 +1,7 @@
 import { EnvelopeProcessor, NativeFilterProcessor, OscillatorVoice, TemporalFractureProcessor, SourceProcessingChain } from './processors';
 import { AudioRoutingMatrix } from './AudioRoutingMatrix';
 import { ModulationMatrix } from './ModulationMatrix';
-import type { EnvelopeSettings, FilterKind, OscillatorSettings, TemporalFractureSettings } from './types';
+import type { EnvelopeSettings, FilterKind, OscillatorSettings, TemporalFractureSettings, WarpSettings } from './types';
 import { mapMidiNote, type NoteMappingSettings } from './NoteMapping';
 
 export interface EngineSettings {
@@ -12,8 +12,9 @@ export interface EngineSettings {
   filter: { frequency: number; resonance: number; type: FilterKind };
   temporalFracture: TemporalFractureSettings;
   noteMapping: NoteMappingSettings;
+  globalWarp: WarpSettings;
   sourceMorphogenesis: { osc1: NoteMappingSettings; osc2: NoteMappingSettings; osc3: NoteMappingSettings };
-  sourceProcessing: Record<'osc1' | 'osc2' | 'osc3' | 'input' | 'sampler', { lfo: { enabled: boolean; waveform: OscillatorType; rate: number; depth: number }; filter: { frequency: number; resonance: number; type: FilterKind }; temporalFracture: TemporalFractureSettings }>;
+  sourceProcessing: Record<'osc1' | 'osc2' | 'osc3' | 'input' | 'sampler', { lfo: { enabled: boolean; waveform: OscillatorType; rate: number; depth: number }; filter: { frequency: number; resonance: number; type: FilterKind }; temporalFracture: TemporalFractureSettings; warp: WarpSettings }>;
   master: number;
   muted: boolean;
 }
@@ -41,6 +42,7 @@ export class AudioEngine {
   private envelope: EnvelopeProcessor;
   private filter: NativeFilterProcessor;
   private temporalFracture: TemporalFractureProcessor;
+  private globalWarp: WarpPitchProcessor;
   private sourceChains: Record<'osc1' | 'osc2' | 'osc3' | 'input' | 'sampler', SourceProcessingChain>;
   readonly audioMatrix: AudioRoutingMatrix;
   readonly modulationMatrix: ModulationMatrix;
@@ -66,6 +68,7 @@ export class AudioEngine {
     this.samplerEnvelope = new EnvelopeProcessor(this.context);
     this.filter = new NativeFilterProcessor(this.context);
     this.temporalFracture = new TemporalFractureProcessor(this.context);
+    this.globalWarp = new WarpPitchProcessor(this.context, { enabled: false, equation: 'linear', amount: 0, range: 24, mix: 1, power: 2, iterations: 4, chaos: 3.8 });
     this.sourceChains = { osc1: new SourceProcessingChain(this.context), osc2: new SourceProcessingChain(this.context), osc3: new SourceProcessingChain(this.context), input: new SourceProcessingChain(this.context), sampler: new SourceProcessingChain(this.context) };
     this.audioMatrix = new AudioRoutingMatrix(this.context);
     this.modulationMatrix = new ModulationMatrix(this.context);
@@ -95,7 +98,8 @@ export class AudioEngine {
 
     this.registerMatrixEndpoints();
     this.audioMatrix.connect('global-pre', 'source.mix', 'envelope.global.in');
-    this.audioMatrix.connect('global-filter', 'envelope.global.out', 'filter.in');
+    this.audioMatrix.connect('global-warp-in', 'envelope.global.out', 'global.warp.in');
+    this.audioMatrix.connect('global-filter', 'global.warp.out', 'filter.in');
     this.audioMatrix.connect('filter-fracture', 'filter.out', 'temporal-fracture.in');
     this.audioMatrix.connect('fracture-compressor', 'temporal-fracture.out', 'compressor.in');
     this.audioMatrix.connect('compressor-master', 'compressor.out', 'master.out');
@@ -107,6 +111,8 @@ export class AudioEngine {
     this.audioMatrix.register('source.mix', this.sourceBus);
     this.audioMatrix.register('envelope.global.in', this.envelope.input);
     this.audioMatrix.register('envelope.global.out', this.envelope.output);
+    this.audioMatrix.register('global.warp.in', this.globalWarp.input);
+    this.audioMatrix.register('global.warp.out', this.globalWarp.output);
     this.audioMatrix.register('filter.in', this.filter.input);
     this.audioMatrix.register('filter.out', this.filter.output);
     this.audioMatrix.register('temporal-fracture.in', this.temporalFracture.input);
@@ -211,6 +217,7 @@ export class AudioEngine {
     this.envelope.configure(s.envelope);
     this.filter.configure(s.filter);
     this.temporalFracture.configure(s.temporalFracture);
+    this.globalWarp.configure(s.globalWarp);
     (['osc1','osc2','osc3','input','sampler'] as const).forEach(source => this.sourceChains[source].configure(s.sourceProcessing[source]));
     const t = this.context.currentTime;
     this.lfo.type = s.lfo.waveform;
@@ -222,7 +229,7 @@ export class AudioEngine {
   gateOn() { this.envelope.gateOn(); }
   gateOff() { this.envelope.gateOff(); }
 
-  noteOn(key: string, midi: number, settings: EngineSettings, tie = false) {
+  noteOn(key: string, midi: number, settings: EngineSettings, tie = false, tieGlideMs = 80) {
     this.assertAlive();
     let voice = this.keyboardVoices.find(candidate => candidate.key === key && candidate.held);
     if (voice) return;
@@ -239,7 +246,7 @@ export class AudioEngine {
           const setting = settings.oscillators[index];
           const harmonic = mapping.enabled ? Math.max(0, Math.min(1, mapping.harmonicStructure / 100)) : 0;
           const ratio = setting.frequency / 110 + ((index + 1) - setting.frequency / 110) * harmonic;
-          oscillator.configureNote(setting, base * ratio);
+          oscillator.configureNote(setting, base * ratio, Math.max(0, tieGlideMs) / 1000);
         });
         return;
       }
@@ -345,7 +352,7 @@ export class AudioEngine {
     });
     try { this.lfo.stop(); } catch { /* already stopped */ }
     this.lfo.disconnect(); this.lfoDepth.disconnect(); this.envelope.dispose(); this.inputEnvelope.dispose(); this.samplerEnvelope.dispose(); this.filter.dispose();
-    this.temporalFracture.dispose(); (['osc1','osc2','osc3','input','sampler'] as const).forEach(source => this.sourceChains[source].dispose()); this.audioMatrix.dispose(); this.modulationMatrix.dispose(); this.sourceBus.disconnect(); this.compressor.disconnect();
+    this.temporalFracture.dispose(); this.globalWarp.dispose(); (['osc1','osc2','osc3','input','sampler'] as const).forEach(source => this.sourceChains[source].dispose()); this.audioMatrix.dispose(); this.modulationMatrix.dispose(); this.sourceBus.disconnect(); this.compressor.disconnect();
     this.master.disconnect(); this.analyser.disconnect(); await this.context.close();
   }
 
