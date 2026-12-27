@@ -84,9 +84,10 @@ export class AudioEngine {
 
   async start() {
     this.assertAlive();
-    await this.context.resume();
+    const wasRunning = this.context.state === 'running';
+    if (!wasRunning) await this.context.resume();
     if (this.context.state !== 'running') throw new Error('Audio could not start. Check browser audio permissions.');
-    this.envelope.gateOn();
+    if (!wasRunning) this.envelope.gateOn();
   }
 
   async stop() {
