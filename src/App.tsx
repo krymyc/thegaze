@@ -112,7 +112,7 @@ export default function App() {
       if (index >= 0) releaseNote(keyboardKeys[index]);
     };
     const clearHeld = () => {
-      heldKeys.current.forEach(key => engineRef.current?.noteOff(key, activeEnvelope.release));
+      heldKeys.current.forEach(key => engineRef.current?.noteOff(key, settings.envelope.release));
       heldKeys.current.clear();
       setPressedKeys([]);
     };
