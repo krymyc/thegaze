@@ -29,7 +29,6 @@ export default function App() {
   const [error, setError] = useState('');
   const [octave, setOctave] = useState(4);
   const [selectedControlSource, setSelectedControlSource] = useState<'osc1' | 'osc2' | 'osc3' | 'input' | 'sampler' | 'global'>('global');
-  const [selectedWarpSource, setSelectedWarpSource] = useState<'osc1' | 'osc2' | 'osc3' | 'input' | 'sampler' | 'global'>('global');
   const [selectedProcessingSource, setSelectedProcessingSource] = useState<'osc1' | 'osc2' | 'osc3' | 'input' | 'sampler' | 'global'>('global');
   const [selectedProcessor, setSelectedProcessor] = useState<'temporal' | 'spectral' | 'nonEuclidean' | 'attractor' | 'oracle' | 'mutation'>('temporal');
   const [selectedEnvelope, setSelectedEnvelope] = useState<'osc1' | 'osc2' | 'osc3' | 'input' | 'sampler' | 'global'>('global');
@@ -46,11 +45,6 @@ export default function App() {
   const patchOsc = (index: number, patchValue: Partial<EngineSettings['oscillators'][number]>) =>
     patch('oscillators', settings.oscillators.map((o, i) => i === index ? { ...o, ...patchValue } : o));
   const activeEnvelope = selectedEnvelope === 'global' ? settings.envelope : settings.sourceEnvelopes[selectedEnvelope];
-  const activeWarp = selectedWarpSource === 'global' ? settings.globalWarp : settings.sourceProcessing[selectedWarpSource].warp;
-  const patchWarp = (value: Partial<EngineSettings['globalWarp']>) => {
-    if (selectedWarpSource === 'global') patch('globalWarp', { ...settings.globalWarp, ...value });
-    else patch('sourceProcessing', { ...settings.sourceProcessing, [selectedWarpSource]: { ...settings.sourceProcessing[selectedWarpSource], warp: { ...settings.sourceProcessing[selectedWarpSource].warp, ...value } } });
-  };
 
   const activeLfo = selectedControlSource === 'global' ? settings.lfo : settings.sourceProcessing[selectedControlSource].lfo;
   const activeFilter = selectedControlSource === 'global' ? settings.filter : settings.sourceProcessing[selectedControlSource].filter;
