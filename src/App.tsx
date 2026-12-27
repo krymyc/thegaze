@@ -88,15 +88,15 @@ export default function App() {
       if (!(target instanceof HTMLElement)) return false;
       if (target.isContentEditable || target.closest('[contenteditable="true"]')) return true;
       if (target instanceof HTMLInputElement) return target.type !== 'range';
-      return target.tagName === 'TEXTAREA' || target.tagName === 'SELECT';
+      return target.tagName === 'TEXTAREA';
     };
-    const keyIndex = (code: string) => {
-      const index = keyboardKeys.indexOf(code.replace(/^Key/, '').toLowerCase());
-      return code.startsWith('Key') ? index : -1;
+    const keyIndex = (code: string, key: string) => {
+      const physicalKey = code.startsWith('Key') ? code.slice(3).toLowerCase() : key.toLowerCase();
+      return keyboardKeys.indexOf(physicalKey);
     };
     const keydown = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.metaKey || event.altKey || isEditable(event.target)) return;
-      const index = keyIndex(event.code);
+      const index = keyIndex(event.code, event.key);
       if (index < 0 || event.repeat) return;
       event.preventDefault();
       void triggerNote(keyboardKeys[index], index);
