@@ -55,6 +55,7 @@ export class AudioEngine {
   private fileSource: AudioBufferSourceNode | null = null;
   private buffer: AudioBuffer | null = null;
   private disposed = false;
+  private resumePromise: Promise<void> | null = null;
   onStateChange: (() => void) | null = null;
 
   constructor() {
@@ -166,13 +167,25 @@ export class AudioEngine {
 
   get state() { return this.context.state; }
   get analyserNode() { return this.analyser; }
+  get currentTime() { return this.context.currentTime; }
+  get latencyMetrics() {
+    const context = this.context as AudioContext & { outputLatency?: number };
+    return {
+      baseLatency: Number.isFinite(context.baseLatency) ? context.baseLatency : null,
+      outputLatency: typeof context.outputLatency === 'number' && Number.isFinite(context.outputLatency) ? context.outputLatency : null,
+    };
+  }
 
   async start() {
     this.assertAlive();
-    const wasRunning = this.context.state === 'running';
-    if (!wasRunning) await this.context.resume();
-    if (this.context.state !== 'running') throw new Error('Audio could not start. Check browser audio permissions.');
-    if (!wasRunning) this.envelope.gateOn();
+    if (this.context.state === 'running') return;
+    if (!this.resumePromise) {
+      this.resumePromise = this.context.resume().then(() => {
+        if (this.context.state !== 'running') throw new Error('Audio could not start. Check browser audio permissions.');
+        this.envelope.gateOn();
+      }).finally(() => { this.resumePromise = null; });
+    }
+    await this.resumePromise;
   }
 
   async stop() {
@@ -221,7 +234,7 @@ export class AudioEngine {
   gateOn() { this.envelope.gateOn(); }
   gateOff() { this.envelope.gateOff(); }
 
-  noteOn(key: string, midi: number, settings: EngineSettings, tie = false, tieGlideMs = 80) {
+  noteOn(key: string, midi: number, settings: EngineSettings, tie = false, tieGlideMs = 80, when = this.context.currentTime) {
     this.assertAlive();
     let voice = this.keyboardVoices.find(candidate => candidate.key === key && candidate.held);
     if (voice) return;
@@ -235,7 +248,7 @@ export class AudioEngine {
           const mappedMidi = midi;
           const setting = settings.oscillators[index];
           const noteRatio = Math.pow(2, (mappedMidi - 69) / 12);
-          oscillator.configureNote(setting, setting.frequency * noteRatio, Math.max(0, tieGlideMs) / 1000);
+          oscillator.configureNote(setting, setting.frequency * noteRatio, Math.max(0, tieGlideMs) / 1000, when);
         });
         return;
       }
@@ -247,7 +260,7 @@ export class AudioEngine {
       ?? this.keyboardVoices.reduce((oldest, candidate) => candidate.age < oldest.age ? candidate : oldest);
     if (voice.releaseTimer) clearTimeout(voice.releaseTimer);
     voice.releaseTimer = null;
-    voice.envelopes.forEach(envelope => envelope.resetForNote());
+    voice.envelopes.forEach(envelope => envelope.resetForNote(when));
     voice.key = key; voice.held = true; voice.noteFrequency = 440 * Math.pow(2, (midi - 69) / 12); voice.age = ++this.voiceAge;
     const sourceEnvelopeSettings = [settings.sourceEnvelopes.osc1, settings.sourceEnvelopes.osc2, settings.sourceEnvelopes.osc3];
     voice.releaseDuration = Math.max(...sourceEnvelopeSettings.map(envelope => envelope.release));
@@ -257,23 +270,24 @@ export class AudioEngine {
       if (setting) {
         const mappedMidi = midi;
         const noteRatio = Math.pow(2, (mappedMidi - 69) / 12);
-        oscillator.configureNote(setting, setting.frequency * noteRatio);
+        oscillator.configureNote(setting, setting.frequency * noteRatio, 0, when);
       }
     });
-    voice.envelopes.forEach(envelope => envelope.gateOn());
+    voice.envelopes.forEach(envelope => envelope.gateOn(when));
   }
 
-  noteOff(key: string, release: number) {
+  noteOff(key: string, release: number, when = this.context.currentTime) {
     const voice = this.keyboardVoices.find(candidate => candidate.key === key && candidate.held);
     if (!voice) return;
     voice.held = false;
-    voice.envelopes.forEach(envelope => envelope.gateOff());
+    voice.envelopes.forEach(envelope => envelope.gateOff(when));
+    const delayUntilRelease = Math.max(0, (when - this.context.currentTime) * 1000);
     voice.releaseTimer = setTimeout(() => {
       if (voice.key === key && !voice.held) {
         voice.oscillators.forEach(oscillator => oscillator.configureNote({ frequency: 0, waveform: 'sine', phase: 0, level: 0, enabled: false }, 0));
         voice.key = null; voice.noteFrequency = 0; voice.releaseTimer = null;
       }
-    }, Math.max(5, Math.min(12000, Math.max(release, voice.releaseDuration) * 1000 + 40)));
+    }, delayUntilRelease + Math.max(5, Math.min(12000, Math.max(release, voice.releaseDuration) * 1000 + 40)));
   }
 
   releaseAllNotes(release: number) {
