@@ -3,9 +3,9 @@ import type { WarpSettings } from './types';
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
 /**
- * Dual-head granular pitch shifter with a true zero-latency dry bypass.
- * The ScriptProcessor is only connected while Warp is enabled. With Warp off,
- * input is connected directly to output and no processing block sits in series.
+ * Dual-head granular pitch shifter.
+ * Bypass is a literal direct GainNode connection: the ScriptProcessor is
+ * disconnected from BOTH sides and cannot add a processing quantum to audio.
  */
 export class WarpPitchProcessor {
   readonly input: GainNode;
@@ -33,13 +33,7 @@ export class WarpPitchProcessor {
     this.processor = context.createScriptProcessor(256, 2, 2);
     this.wet = context.createGain();
     this.dry = context.createGain();
-    this.input.connect(this.dry);
-    this.dry.connect(this.output);
     this.processor.onaudioprocess = event => this.process(event);
-    this.processor.connect(this.wet);
-    this.wet.connect(this.output);
-    this.dry.gain.value = 1;
-    this.wet.gain.value = 0;
     this.configure(settings);
   }
 
@@ -47,15 +41,35 @@ export class WarpPitchProcessor {
     this.settings = { ...settings };
     const active = settings.enabled && settings.mix > 0 && Math.abs(settings.amount) > 0.0001;
     const now = this.input.context.currentTime;
-    this.dry.gain.setTargetAtTime(active ? 1 - clamp(settings.mix, 0, 1) : 1, now, 0.008);
-    this.wet.gain.setTargetAtTime(active ? clamp(settings.mix, 0, 1) : 0, now, 0.008);
+    const mix = active ? clamp(settings.mix, 0, 1) : 0;
 
     if (active && !this.processingConnected) {
+      // Remove the direct path before inserting the block-based processor.
+      this.input.disconnect(this.output);
+      this.input.connect(this.dry);
+      this.dry.connect(this.output);
       this.input.connect(this.processor);
+      this.processor.connect(this.wet);
+      this.wet.connect(this.output);
       this.processingConnected = true;
     } else if (!active && this.processingConnected) {
+      // Remove the ScriptProcessor from the signal graph completely.
       this.input.disconnect(this.processor);
+      this.processor.disconnect(this.wet);
+      this.wet.disconnect(this.output);
+      this.input.disconnect(this.dry);
+      this.dry.disconnect(this.output);
+      this.input.connect(this.output);
       this.processingConnected = false;
+    } else if (!active && !this.processingConnected) {
+      // Keep bypass as a single direct edge, even after repeated UI updates.
+      try { this.input.disconnect(this.output); } catch { /* not connected yet */ }
+      this.input.connect(this.output);
+    }
+
+    if (active) {
+      this.dry.gain.setTargetAtTime(1 - mix, now, 0.008);
+      this.wet.gain.setTargetAtTime(mix, now, 0.008);
     }
   }
 
