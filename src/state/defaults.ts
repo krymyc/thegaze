@@ -9,5 +9,6 @@ export const defaultSettings: EngineSettings = {
   envelope: { attack: 0.03, decay: 0.25, sustain: 0.7, release: 0.4 },
   lfo: { enabled: false, waveform: 'sine', rate: 2, depth: 0 },
   filter: { frequency: 12000, resonance: 0.7, type: 'lowpass' },
+  temporalFracture: { enabled: false, rate: 3.2, fragment: 0.12, scatter: 0.035, feedback: 0.28, mix: 0.35 },
   master: 0.7, muted: false,
 };
