@@ -102,7 +102,7 @@ export default function App() {
       void triggerNote(keyboardKeys[index], index);
     };
     const keyup = (event: KeyboardEvent) => {
-      const index = keyIndex(event.code);
+      const index = keyIndex(event.code, event.key);
       if (index >= 0) releaseNote(keyboardKeys[index]);
     };
     const clearHeld = () => {
