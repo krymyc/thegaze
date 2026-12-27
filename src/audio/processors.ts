@@ -142,24 +142,56 @@ export class EnvelopeProcessor {
   readonly output: GainNode;
   private context: BaseAudioContext;
   private settings: EnvelopeSettings = { attack: 0.03, decay: 0.25, sustain: 0.7, release: 0.4 };
+  private gateHeld = false;
+  private releasing = false;
+
   constructor(context: BaseAudioContext) {
     this.context = context; this.input = context.createGain(); this.output = context.createGain();
     this.input.gain.value = 1; this.output.gain.value = 0;
     this.input.connect(this.output);
   }
-  configure(settings: EnvelopeSettings) { this.settings = settings; }
+
+  configure(settings: EnvelopeSettings) {
+    this.settings = { ...settings };
+    // Retarget an active note from its current gain; never reset the voice.
+    if (this.gateHeld) this.scheduleAttackDecay();
+    else if (this.releasing) this.scheduleRelease();
+  }
+
+  private holdCurrentValue(time: number) {
+    const parameter = this.output.gain;
+    if (typeof parameter.cancelAndHoldAtTime === 'function') parameter.cancelAndHoldAtTime(time);
+    else { parameter.cancelScheduledValues(time); parameter.setValueAtTime(parameter.value, time); }
+  }
+
+  private scheduleAttackDecay() {
+    const parameter = this.output.gain;
+    const time = this.context.currentTime;
+    this.holdCurrentValue(time);
+    const attack = clamp(this.settings.attack, 0.005, 8);
+    const decay = clamp(this.settings.decay, 0.005, 8);
+    parameter.linearRampToValueAtTime(1, time + attack);
+    parameter.linearRampToValueAtTime(clamp(this.settings.sustain, 0, 1), time + attack + decay);
+  }
+
+  private scheduleRelease() {
+    const parameter = this.output.gain;
+    const time = this.context.currentTime;
+    this.holdCurrentValue(time);
+    parameter.linearRampToValueAtTime(0, time + clamp(this.settings.release, 0.005, 12));
+  }
+
   gateOn() {
-    const { attack, decay, sustain } = this.settings, p = this.output.gain, t = this.context.currentTime;
-    p.cancelScheduledValues(t); p.setValueAtTime(p.value, t);
-    const a = clamp(attack, 0.005, 8), d = clamp(decay, 0.005, 8);
-    p.linearRampToValueAtTime(1, t + a);
-    p.linearRampToValueAtTime(clamp(sustain, 0, 1), t + a + d);
+    this.gateHeld = true;
+    this.releasing = false;
+    this.scheduleAttackDecay();
   }
+
   gateOff() {
-    const p = this.output.gain, t = this.context.currentTime;
-    if (typeof p.cancelAndHoldAtTime === 'function') p.cancelAndHoldAtTime(t);
-    else { p.cancelScheduledValues(t); p.setValueAtTime(p.value, t); }
-    p.linearRampToValueAtTime(0, t + clamp(this.settings.release, 0.005, 12));
+    this.gateHeld = false;
+    this.releasing = true;
+    this.scheduleRelease();
   }
+
   dispose() { this.input.disconnect(); this.output.disconnect(); }
 }
