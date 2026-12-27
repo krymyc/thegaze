@@ -152,10 +152,9 @@ export class EnvelopeProcessor {
   }
 
   configure(settings: EnvelopeSettings) {
+    // Parameter edits affect the next gate segment; do not restart an active
+    // envelope or reschedule a release merely because React emitted a new state.
     this.settings = { ...settings };
-    // Retarget an active note from its current gain; never reset the voice.
-    if (this.gateHeld) this.scheduleAttackDecay();
-    else if (this.releasing) this.scheduleRelease();
   }
 
   private holdCurrentValue(time: number) {
@@ -184,7 +183,7 @@ export class EnvelopeProcessor {
   resetForNote() {
     const parameter = this.output.gain;
     const time = this.context.currentTime;
-    this.holdCurrentValue(time);
+    parameter.cancelScheduledValues(time);
     parameter.setValueAtTime(0, time);
     this.gateHeld = false;
     this.releasing = false;
@@ -193,6 +192,10 @@ export class EnvelopeProcessor {
   gateOn() {
     this.gateHeld = true;
     this.releasing = false;
+    // Every note starts from a known zero level, independent of any previous
+    // release automation left on this pooled voice.
+    this.resetForNote();
+    this.gateHeld = true;
     this.scheduleAttackDecay();
   }
 
