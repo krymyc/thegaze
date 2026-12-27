@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AudioEngine } from './audio/AudioEngine';
+import { SequencerScheduler } from './audio/SequencerScheduler';
 import type { EngineSettings } from './audio/AudioEngine';
 import type { FilterKind, Waveform } from './audio/types';
 import { defaultSettings } from './state/defaults';
@@ -37,6 +38,7 @@ export default function App() {
   const [sequencePlaying, setSequencePlaying] = useState(false);
   const [sequenceBpm, setSequenceBpm] = useState(120);
   const [sequenceStep, setSequenceStep] = useState(-1);
+  const [latency, setLatency] = useState<{ baseLatency: number | null; outputLatency: number | null }>({ baseLatency: null, outputLatency: null });
   const heldKeys = useRef(new Set<string>());
   const engineRef = useRef<AudioEngine | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -77,7 +79,7 @@ export default function App() {
   useEffect(() => { engine?.configure(settings); }, [engine, settings]);
   useEffect(() => {
     if (!engine) return;
-    const syncState = () => setRunning(engine.state === 'running');
+    const syncState = () => { setRunning(engine.state === 'running'); setLatency(engine.latencyMetrics); };
     engine.onStateChange = syncState;
     syncState();
     return () => { engine.onStateChange = null; };
@@ -167,39 +169,10 @@ export default function App() {
   }, [releaseNote, settings.envelope.release, triggerNote]);
 
   useEffect(() => {
-    if (!sequencePlaying) return;
-    let cancelled = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let releaseTimer: ReturnType<typeof setTimeout> | undefined;
-    let step = 0;
-    const stepDuration = 60000 / sequenceBpm / 4;
-    const sequenceKey = 'sequence-voice';
-    const tick = async () => {
-      if (cancelled) return;
-      engineRef.current?.noteOff(sequenceKey, 0.015);
-      if (releaseTimer) clearTimeout(releaseTimer);
-      const current = step % 16;
-      setSequenceStep(current);
-      if (sequenceSteps[current]) {
-        const audio = engineRef.current;
-        if (audio?.state === 'running') {
-          const midi = 21 + octave * 12 + (current % 12);
-          audio.noteOn(sequenceKey, midi, settings, false);
-          releaseTimer = setTimeout(() => engineRef.current?.noteOff(sequenceKey, 0.015), stepDuration * 0.82);
-        }
-      }
-      step += 1;
-      timer = setTimeout(tick, stepDuration);
-    };
-    void tick();
-    return () => {
-      cancelled = true;
-      if (timer) clearTimeout(timer);
-      if (releaseTimer) clearTimeout(releaseTimer);
-      engineRef.current?.noteOff(sequenceKey, 0.015);
-      setSequenceStep(-1);
-    };
-  }, [sequencePlaying, sequenceBpm, sequenceSteps, ensureEngine, octave, settings]);
+    if (!sequencePlaying || !engine || engine.state !== 'running') return;
+    const scheduler = new SequencerScheduler(engine);
+    return scheduler.start(sequenceSteps, sequenceBpm, octave, settings, setSequenceStep);
+  }, [sequencePlaying, sequenceBpm, sequenceSteps, octave, settings, engine]);
 
   const toggleRun = async () => {
     try {
@@ -274,7 +247,7 @@ export default function App() {
 
     <section className="panel routing-panel"><SectionTitle index="04" title="ROUTING" note="SIGNAL PATH / PHASE 01"/><div className="parallel-routing"><div className="parallel-sources">{(['OSC 1','OSC 2','OSC 3','INPUT','SAMPLE'] as const).map((source,i)=><div className="parallel-route" key={source}><b>{source}</b><span>ADSR</span><i>→</i><span>LFO</span><i>→</i><span>FILTER</span><i>→</i><span>AE / FX</span><i>→</i><strong>BUS</strong></div>)}</div><div className="global-route"><b>GLOBAL BUS</b><i>→</i><span>GLOBAL ADSR</span><i>→</i><span>GLOBAL LFO</span><i>→</i><span>GLOBAL FILTER</span><i>→</i><span>GLOBAL AE / FX</span><i>→</i><strong>STEREO OUT</strong></div></div><p className="route-caption">FIVE INDEPENDENT SOURCE CHAINS SUM INTO A SEPARATE GLOBAL PROCESSING CHAIN.</p></section>
 
-    <section className="panel output-panel"><SectionTitle index="05" title="OUTPUT" note="STEREO MONITOR / MASTER"/><div className="output-controls">{range('MASTER LEVEL', settings.master, 0, 1, 0.01, v => patch('master', v), `${Math.round(settings.master * 100)}%`)}<button className={'mute-button ' + (settings.muted ? 'muted' : '')} onClick={() => patch('muted', !settings.muted)}>{settings.muted ? 'MUTED' : 'MUTE'}</button><button className={'gate-trigger ' + (gate ? 'triggered' : '')} onClick={() => void toggleGate()}>{gate ? 'GATE OFF' : 'GATE ON'}<span>ADSR TRIGGER</span></button><div className="level-monitor"><span>OUTPUT RMS</span><div className="meter-track"><i style={{ width: `${Math.min(100, level * 420)}%` }}/></div><b>{(20 * Math.log10(Math.max(level, 0.00001))).toFixed(1)} dBFS</b></div></div></section>
+    <section className="panel output-panel"><SectionTitle index="05" title="OUTPUT" note="STEREO MONITOR / MASTER"/><div className="latency-readout"><span>BASE LATENCY <b>{latency.baseLatency === null ? 'N/A' : `${(latency.baseLatency * 1000).toFixed(1)} ms`}</b></span><span>OUTPUT LATENCY <b>{latency.outputLatency === null ? 'N/A' : `${(latency.outputLatency * 1000).toFixed(1)} ms`}</b></span></div><div className="output-controls">{range('MASTER LEVEL', settings.master, 0, 1, 0.01, v => patch('master', v), `${Math.round(settings.master * 100)}%`)}<button className={'mute-button ' + (settings.muted ? 'muted' : '')} onClick={() => patch('muted', !settings.muted)}>{settings.muted ? 'MUTED' : 'MUTE'}</button><button className={'gate-trigger ' + (gate ? 'triggered' : '')} onClick={() => void toggleGate()}>{gate ? 'GATE OFF' : 'GATE ON'}<span>ADSR TRIGGER</span></button><div className="level-monitor"><span>OUTPUT RMS</span><div className="meter-track"><i style={{ width: `${Math.min(100, level * 420)}%` }}/></div><b>{(20 * Math.log10(Math.max(level, 0.00001))).toFixed(1)} dBFS</b></div></div></section>
     {error && <div className="error-message" role="status">{error}<button onClick={() => setError('')}>DISMISS</button></div>}
     <footer><span>THE GAZE / EXPERIMENTAL AUDIO SYSTEMS</span><span>WEB AUDIO API · DSP GRAPH 001</span></footer>
   </main>;
