@@ -36,3 +36,15 @@ export interface TemporalFractureSettings {
 }
 
 export type { MusicalScale, NoteMappingSettings } from './NoteMapping';
+
+export type WarpEquation = 'linear' | 'exponential' | 'logarithmic' | 'power' | 'sine-fold' | 'frequency-fold' | 'chaos';
+export interface WarpSettings {
+  enabled: boolean;
+  equation: WarpEquation;
+  amount: number;
+  range: number;
+  mix: number;
+  power: number;
+  iterations: number;
+  chaos: number;
+}
