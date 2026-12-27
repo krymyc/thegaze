@@ -1,4 +1,5 @@
 import type { AudioProcessor, EnvelopeSettings, FilterKind, OscillatorSettings, TemporalFractureSettings, Waveform } from './types';
+import { WarpPitchProcessor } from './WarpPitchProcessor';
 
 const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
 
