@@ -48,7 +48,7 @@ export default function App() {
     : patch('sourceProcessing', { ...settings.sourceProcessing, [selectedControlSource]: { ...settings.sourceProcessing[selectedControlSource], lfo: { ...settings.sourceProcessing[selectedControlSource].lfo, ...value } } });
   const patchFilter = (value: Partial<EngineSettings['filter']>) => selectedControlSource === 'global'
     ? patch('filter', { ...settings.filter, ...value })
-    : patch('sourceProcessing', { ...settings.sourceProcessing, [selectedControlSource]: { ...settings.sourceProcessing[selectedControlSource], filter: { ...settings.sourceProcessing[selectedControlSource].filter, ...value } } };
+    : patch('sourceProcessing', { ...settings.sourceProcessing, [selectedControlSource]: { ...settings.sourceProcessing[selectedControlSource], filter: { ...settings.sourceProcessing[selectedControlSource].filter, ...value } } });
 
   const activeTemporal = selectedProcessingSource === 'global' ? settings.temporalFracture : settings.sourceProcessing[selectedProcessingSource].temporalFracture;
   const patchTemporal = (value: Partial<EngineSettings['temporalFracture']>) => {
