@@ -11,3 +11,23 @@
 .architecture-node.implemented-node>b{color:#b4dfcf}
 .architecture-node.implemented-node small{color:#8ac2ad}
 @media(max-width:700px){.temporal-controls{grid-template-columns:1fr}}
+
+/* Single-module processor workspace */
+.processor-workspace{min-height:230px;margin:12px 0 14px;padding:24px 25px 22px}
+.processor-select-row{display:flex;align-items:flex-end;gap:14px;margin:16px 0 10px}
+.processor-select-row label{display:flex;flex-direction:column;gap:7px;color:#718184;font:8px 'DM Mono',monospace;letter-spacing:.07em}
+.processor-select-row select{min-width:150px;background:#121a1c;color:#c5d8d2;border:1px solid #40534f;padding:8px 10px;font:11px 'DM Mono',monospace}
+.processor-select-row label:nth-child(2) select{min-width:230px}
+.processor-selector{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin-top:12px}
+.processor-tab{min-width:0;min-height:82px;padding:12px 10px;display:flex;flex-direction:column;align-items:flex-start;gap:8px;text-align:left;background:#0d1315;border:1px dashed #293638;color:#718184}
+.processor-tab>span,.processor-tab small{font:8px 'DM Mono',monospace;color:#536366}
+.processor-tab>b{font-size:9px;line-height:1.35;font-weight:500;letter-spacing:.035em;color:#89999a}
+.processor-tab.implemented{border-style:solid;border-color:#42675e}
+.processor-tab.implemented small{color:#8ac2ad}
+.processor-tab.selected{border:1px solid #83bba9;background:linear-gradient(145deg,#172722,#101917);box-shadow:inset 0 0 0 1px #41685a}
+.processor-tab.selected>b{color:#c3e6d9}
+.processor-tab.selected>span,.processor-tab.selected small{color:#9acdbb}
+.processor-placeholder{display:flex;flex-direction:column;justify-content:center;min-height:230px;border-style:dashed}
+.processor-placeholder .sub-head>span{font-size:8px;color:#657579}
+@media(max-width:980px){.processor-selector{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:700px){.processor-selector{grid-template-columns:repeat(2,minmax(0,1fr))}.processor-workspace{padding:16px}.processor-select-row{align-items:stretch;flex-direction:column}.processor-select-row label:nth-child(2) select,.processor-select-row select{width:100%;min-width:0}}
