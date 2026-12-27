@@ -124,10 +124,12 @@ export class OscillatorVoice {
     this.settings = settings;
     const now = when;
     const targetFrequency = clamp(frequency, 20, 20000);
-    if (glideSeconds > 0) this.oscillator.frequency.setTargetAtTime(targetFrequency, now, Math.max(0.001, glideSeconds));
-    else {
+    if (glideSeconds > 0) {
+      this.oscillator.frequency.setTargetAtTime(targetFrequency, now, Math.max(0.001, glideSeconds));
+    } else {
       this.oscillator.frequency.cancelScheduledValues(now);
-      this.oscillator.frequency.setValueAtTime(targetFrequency, now);
+      if (when <= this.context.currentTime + 0.001) this.oscillator.frequency.value = targetFrequency;
+      else this.oscillator.frequency.setValueAtTime(targetFrequency, when);
     }
     this.level.gain.cancelScheduledValues(now);
     this.level.gain.setValueAtTime(settings.enabled ? clamp(settings.level, 0, 0.35) : 0, now);
