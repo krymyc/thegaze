@@ -65,7 +65,7 @@ export class AudioEngine {
     this.samplerEnvelope = new EnvelopeProcessor(this.context);
     this.filter = new NativeFilterProcessor(this.context);
     this.temporalFracture = new TemporalFractureProcessor(this.context);
-    this.sourceChains = { osc1: new SourceProcessingChain(this.context, 'osc1'), osc2: new SourceProcessingChain(this.context, 'osc2'), osc3: new SourceProcessingChain(this.context, 'osc3'), input: new SourceProcessingChain(this.context, 'input'), sampler: new SourceProcessingChain(this.context, 'sampler') };
+    this.sourceChains = { osc1: new SourceProcessingChain(this.context), osc2: new SourceProcessingChain(this.context), osc3: new SourceProcessingChain(this.context), input: new SourceProcessingChain(this.context), sampler: new SourceProcessingChain(this.context) };
     this.audioMatrix = new AudioRoutingMatrix(this.context);
     this.modulationMatrix = new ModulationMatrix(this.context);
     this.compressor = this.context.createDynamicsCompressor();
