@@ -38,9 +38,8 @@ export class WarpPitchProcessor {
       case 'power': curve = Math.pow(magnitude, clamp(settings.power, 0.25, 5)); break;
       case 'sine-fold': curve = Math.sin(magnitude * Math.PI * 0.5); break;
       case 'frequency-fold': {
-        const raw = magnitude * range;
-        const period = range * 0.5;
-        curve = period > 0 ? Math.abs(((raw + period) % (period * 2)) - period) / range : magnitude;
+        const foldCycles = (magnitude * 4) % 2;
+        curve = 1 - Math.abs(foldCycles - 1);
         break;
       }
       case 'chaos': {
