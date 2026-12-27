@@ -5,6 +5,9 @@ export interface NoteMappingSettings {
   root: number;
   scale: MusicalScale;
   morph: number;
+  spectralShift: number;
+  tonalGravity: number;
+  harmonicStructure: number;
 }
 
 export const SCALE_INTERVALS: Record<MusicalScale, number[]> = {
@@ -38,5 +41,11 @@ export function mapMidiNote(midi: number, settings: NoteMappingSettings): number
     }
   }
   const amount = Math.max(0, Math.min(1, settings.morph / 100));
-  return midi + (nearest - midi) * amount;
+  const scaleMapped = midi + (nearest - midi) * amount;
+  const gravity = Math.max(0, Math.min(1, settings.tonalGravity / 100));
+  if (gravity === 0) return scaleMapped;
+  const octave = Math.floor(scaleMapped / 12);
+  const roots = [root + (octave - 1) * 12, root + octave * 12, root + (octave + 1) * 12];
+  const nearestRoot = roots.reduce((best, candidate) => Math.abs(candidate - scaleMapped) < Math.abs(best - scaleMapped) ? candidate : best);
+  return scaleMapped + (nearestRoot - scaleMapped) * gravity;
 }
