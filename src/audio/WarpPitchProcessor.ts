@@ -3,18 +3,16 @@ import type { WarpSettings } from './types';
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
 /**
- * Dual-head granular delay pitch shifter.
- * Uses two Hann-windowed read heads over a circular buffer. The read-head
- * velocity is derived from the selected equation's pitch ratio, so the
- * transformation changes pitch rather than merely changing gain or tone.
- *
- * ScriptProcessorNode is retained here for synchronous engine construction.
- * It is deprecated by the platform, but remains broadly supported; migrating
- * this processor to AudioWorklet requires making engine construction async.
+ * Dual-head granular pitch shifter with a true zero-latency dry bypass.
+ * The ScriptProcessor is only connected while Warp is enabled. With Warp off,
+ * input is connected directly to output and no processing block sits in series.
  */
 export class WarpPitchProcessor {
-  readonly input: ScriptProcessorNode;
+  readonly input: GainNode;
   readonly output: GainNode;
+  private readonly processor: ScriptProcessorNode;
+  private readonly wet: GainNode;
+  private readonly dry: GainNode;
   private settings: WarpSettings;
   private readonly sampleRate: number;
   private readonly grainSamples: number;
@@ -22,6 +20,7 @@ export class WarpPitchProcessor {
   private readonly ring: Float32Array[];
   private writeIndex = 0;
   private phase = 0;
+  private processingConnected = false;
 
   constructor(context: BaseAudioContext, settings: WarpSettings) {
     this.settings = { ...settings };
@@ -29,14 +28,35 @@ export class WarpPitchProcessor {
     this.grainSamples = Math.max(256, Math.round(this.sampleRate * 0.08));
     this.ringSize = Math.ceil(this.sampleRate * 3.2);
     this.ring = [new Float32Array(this.ringSize), new Float32Array(this.ringSize)];
-    this.input = context.createScriptProcessor(1024, 2, 2);
+    this.input = context.createGain();
     this.output = context.createGain();
-    this.input.onaudioprocess = event => this.process(event);
-    this.input.connect(this.output);
+    this.processor = context.createScriptProcessor(256, 2, 2);
+    this.wet = context.createGain();
+    this.dry = context.createGain();
+    this.input.connect(this.dry);
+    this.dry.connect(this.output);
+    this.processor.onaudioprocess = event => this.process(event);
+    this.processor.connect(this.wet);
+    this.wet.connect(this.output);
+    this.dry.gain.value = 1;
+    this.wet.gain.value = 0;
+    this.configure(settings);
   }
 
   configure(settings: WarpSettings) {
     this.settings = { ...settings };
+    const active = settings.enabled && settings.mix > 0 && Math.abs(settings.amount) > 0.0001;
+    const now = this.input.context.currentTime;
+    this.dry.gain.setTargetAtTime(active ? 1 - clamp(settings.mix, 0, 1) : 1, now, 0.008);
+    this.wet.gain.setTargetAtTime(active ? clamp(settings.mix, 0, 1) : 0, now, 0.008);
+
+    if (active && !this.processingConnected) {
+      this.input.connect(this.processor);
+      this.processingConnected = true;
+    } else if (!active && this.processingConnected) {
+      this.input.disconnect(this.processor);
+      this.processingConnected = false;
+    }
   }
 
   private pitchRatio(settings: WarpSettings, phase: number) {
@@ -45,18 +65,10 @@ export class WarpPitchProcessor {
     const magnitude = Math.abs(x);
     let curve = magnitude;
     switch (settings.equation) {
-      case 'exponential':
-        curve = Math.expm1(magnitude * 3) / Math.expm1(3);
-        break;
-      case 'logarithmic':
-        curve = Math.log1p(magnitude * 9) / Math.log(10);
-        break;
-      case 'power':
-        curve = Math.pow(magnitude, clamp(settings.power, 0.25, 5));
-        break;
-      case 'sine-fold':
-        curve = Math.sin(magnitude * Math.PI * 0.5);
-        break;
+      case 'exponential': curve = Math.expm1(magnitude * 3) / Math.expm1(3); break;
+      case 'logarithmic': curve = Math.log1p(magnitude * 9) / Math.log(10); break;
+      case 'power': curve = Math.pow(magnitude, clamp(settings.power, 0.25, 5)); break;
+      case 'sine-fold': curve = Math.sin(magnitude * Math.PI * 0.5); break;
       case 'frequency-fold': {
         const folded = (magnitude * 4) % 2;
         curve = 1 - Math.abs(folded - 1);
@@ -64,16 +76,13 @@ export class WarpPitchProcessor {
       }
       case 'chaos': {
         let state = 0.15 + magnitude * 0.6 + phase * 0.25;
-        const iterations = clamp(Math.round(settings.iterations), 1, 12);
-        for (let i = 0; i < iterations; i++) state = clamp(settings.chaos * state * (1 - state), 0, 1);
+        for (let i = 0; i < clamp(Math.round(settings.iterations), 1, 12); i++) state = clamp(settings.chaos * state * (1 - state), 0, 1);
         curve = state;
         break;
       }
-      default:
-        curve = magnitude;
+      default: curve = magnitude;
     }
-    const semitones = Math.sign(x) * curve * clamp(settings.range, 1, 48);
-    return Math.pow(2, semitones / 12);
+    return Math.pow(2, Math.sign(x) * curve * clamp(settings.range, 1, 48) / 12);
   }
 
   private read(channel: Float32Array, delay: number) {
@@ -88,15 +97,11 @@ export class WarpPitchProcessor {
     const input = event.inputBuffer;
     const output = event.outputBuffer;
     const settings = this.settings;
-    const active = settings.enabled && settings.mix > 0 && Math.abs(settings.amount) > 0.0001;
-    const mix = active ? clamp(settings.mix, 0, 1) : 0;
     const frames = output.length;
     const grain = this.grainSamples;
-    const grainSeconds = grain / this.sampleRate;
 
     for (let frame = 0; frame < frames; frame++) {
-      const ratio = active ? this.pitchRatio(settings, this.phase) : 1;
-      // d(delay)/dt = 1 - ratio. Two overlapping heads avoid a hard reset.
+      const ratio = this.pitchRatio(settings, this.phase);
       const span = Math.min(this.sampleRate * 1.35, Math.abs(1 - ratio) * grain);
       const center = Math.max(grain * 1.5, span + grain);
       const phaseA = this.phase;
@@ -111,10 +116,8 @@ export class WarpPitchProcessor {
         const source = input.getChannelData(Math.min(channelIndex, input.numberOfChannels - 1));
         const target = output.getChannelData(channelIndex);
         const ring = this.ring[Math.min(channelIndex, 1)];
-        const sample = source[frame] ?? 0;
-        ring[this.writeIndex] = sample;
-        const shifted = (this.read(ring, delayA) * windowA + this.read(ring, delayB) * windowB) / windowSum;
-        target[frame] = sample * (1 - mix) + shifted * mix;
+        ring[this.writeIndex] = source[frame] ?? 0;
+        target[frame] = (this.read(ring, delayA) * windowA + this.read(ring, delayB) * windowB) / windowSum;
       }
 
       this.writeIndex = (this.writeIndex + 1) % this.ringSize;
@@ -124,8 +127,11 @@ export class WarpPitchProcessor {
   }
 
   dispose() {
-    this.input.onaudioprocess = null;
     this.input.disconnect();
+    this.processor.onaudioprocess = null;
+    this.processor.disconnect();
+    this.wet.disconnect();
+    this.dry.disconnect();
     this.output.disconnect();
   }
 }
