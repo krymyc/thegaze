@@ -82,6 +82,7 @@ export class EnvelopeProcessor {
   constructor(context: BaseAudioContext) {
     this.context = context; this.input = context.createGain(); this.output = context.createGain();
     this.input.gain.value = 1; this.output.gain.value = 0;
+    this.input.connect(this.output);
   }
   configure(settings: EnvelopeSettings) { this.settings = settings; }
   gateOn() {
