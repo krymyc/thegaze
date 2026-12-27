@@ -1,0 +1,13 @@
+import type { EngineSettings } from '../audio/AudioEngine';
+
+export const defaultSettings: EngineSettings = {
+  oscillators: [
+    { frequency: 110, waveform: 'sine', phase: 0, level: 0.35, enabled: true },
+    { frequency: 164.81, waveform: 'triangle', phase: 0, level: 0.25, enabled: false },
+    { frequency: 220, waveform: 'sawtooth', phase: 0, level: 0.2, enabled: false },
+  ],
+  envelope: { attack: 0.03, decay: 0.25, sustain: 0.7, release: 0.4 },
+  lfo: { enabled: false, waveform: 'sine', rate: 2, depth: 0 },
+  filter: { frequency: 12000, resonance: 0.7, type: 'lowpass' },
+  master: 0.7, muted: false,
+};

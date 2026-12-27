@@ -1,16 +1,180 @@
-import { useEffect, useRef, useState } from 'react';
-type Wave=OscillatorType; type Nodes={ctx:AudioContext;osc:OscillatorNode;amp:GainNode;out:GainNode;lfo?:OscillatorNode;lg?:GainNode;modOsc?:OscillatorNode;modGain?:GainNode};
-export default function App(){
-const [freq,Sf]=useState(110),[pitch,Sp]=useState(0),[wave,Sw]=useState<Wave>('sawtooth'),[attack,Sa]=useState(.08),[decay,Sd]=useState(.25),[sustain,Ss]=useState(.65),[release,Sr]=useState(.45),[volume,Sv]=useState(.7),[muted,Sm]=useState(false),[mod,Sm2]=useState(false),[modAmount,Sma]=useState(0),[cv,Sc]=useState(0),[envIn,Se]=useState(0),[hold,Sh]=useState(false),[active,Sact]=useState(false),[lfoOn,Slon]=useState(false),[lfoRate,Slr]=useState(2),[lfoDepth,Sld]=useState(0),[lfoWave,Slw]=useState<Wave>('sine'),[seqSteps,Ssteps]=useState<boolean[]>(Array.from({length:12},(_,i)=>[0,3,4,7,8,11].includes(i)),[seqTempo,Stempo]=useState(120),[seqPlaying,Splaying]=useState(false),[seqPos,Spos]=useState(-1);
-const audio=useRef<Nodes|null>(null);const heldKeys=useRef<Set<string>>(new Set());const f=()=>freq*Math.pow(2,pitch/12)*(1+cv*.1);
-const modUpdate=()=>{const a=audio.current;if(!a)return;if(mod&&!a.lfo){const l=a.ctx.createOscillator(),g=a.ctx.createGain();l.frequency.value=5;g.gain.value=f()*modAmount*.25;l.connect(g);g.connect(a.osc.frequency);l.start();a.lfo=l;a.lg=g}else if(!mod&&a.lfo){try{a.lfo.stop()}catch{}a.lfo.disconnect();a.lg?.disconnect();a.lfo=undefined;a.lg=undefined}if(a.lg)a.lg.gain.setTargetAtTime(f()*modAmount*.25,a.ctx.currentTime,.02)};
-const updateLfo=()=>{const a=audio.current;if(!a)return;if(lfoOn&&!a.modOsc){const o=a.ctx.createOscillator(),g=a.ctx.createGain();o.type=lfoWave;o.frequency.value=lfoRate;g.gain.value=lfoDepth* f() * .5;o.connect(g);g.connect(a.osc.frequency);o.start();a.modOsc=o;a.modGain=g;}else if(!lfoOn&&a.modOsc){try{a.modOsc.stop()}catch{}a.modOsc.disconnect();a.modGain?.disconnect();a.modOsc=undefined;a.modGain=undefined;}if(a.modOsc){a.modOsc.type=lfoWave;a.modOsc.frequency.setTargetAtTime(lfoRate,a.ctx.currentTime,.02);a.modGain?.gain.setTargetAtTime(lfoDepth*f()*.5,a.ctx.currentTime,.02)}};const gateOn=()=>{const a=audio.current;if(!a)return;const t=a.ctx.currentTime,g=a.amp.gain;g.cancelScheduledValues(t);g.setValueAtTime(g.value,t);g.linearRampToValueAtTime(1+envIn,t+attack);g.linearRampToValueAtTime(sustain+envIn,t+attack+decay);Sact(true)};
-const gateOff=()=>{const a=audio.current;if(!a)return;const t=a.ctx.currentTime,g=a.amp.gain;g.cancelScheduledValues(t);g.setValueAtTime(g.value,t);g.linearRampToValueAtTime(0,t+release);Sact(false)};
-const start=()=>{if(audio.current)return;const ctx=new AudioContext(),osc=ctx.createOscillator(),amp=ctx.createGain(),out=ctx.createGain();osc.type=wave;osc.frequency.value=f();amp.gain.value=0;out.gain.value=volume*(muted?0:1);osc.connect(amp);amp.connect(out);out.connect(ctx.destination);osc.start();audio.current={ctx,osc,amp,out};modUpdate();gateOn()};
-const keyboardActions=useRef({start,gateOn,gateOff,pitch,hold});keyboardActions.current={start,gateOn,gateOff,pitch,hold};useEffect(()=>{const map:Record<string,number>={z:130.81,s:138.59,x:146.83,d:155.56,c:164.81,v:174.61,g:185,h:196,b:207.65,n:220,j:233.08,m:246.94,q:261.63,2:277.18,w:293.66,3:311.13,e:329.63,r:349.23,5:369.99,t:392,6:415.3,y:440,7:466.16,u:493.88,i:523.25,9:554.37,o:587.33,0:622.25,p:659.25};const down=(ev:KeyboardEvent)=>{if(ev.repeat)return;const target=ev.target as HTMLElement|null;if(target&&(['TEXTAREA','SELECT'].includes(target.tagName)||target.isContentEditable||(target.tagName==='INPUT'&&(target as HTMLInputElement).type!=='range'))return;const k=ev.key.toLowerCase();const actions=keyboardActions.current;if(k===' '){ev.preventDefault();heldKeys.current.add(' ');actions.start();actions.gateOn();return;}const hz=map[k];if(!hz)return;ev.preventDefault();heldKeys.current.add(k);actions.start();const audioNode=audio.current;if(audioNode){audioNode.ctx.resume();audioNode.osc.frequency.setTargetAtTime(hz*Math.pow(2,actions.pitch/12),audioNode.ctx.currentTime,.01);actions.gateOn()}};const up=(ev:KeyboardEvent)=>{const k=ev.key.toLowerCase();if(!heldKeys.current.has(k))return;heldKeys.current.delete(k);if(!keyboardActions.current.hold&&heldKeys.current.size===0)keyboardActions.current.gateOff()};const blur=()=>{heldKeys.current.clear();if(!keyboardActions.current.hold)keyboardActions.current.gateOff()};window.addEventListener('keydown',down);window.addEventListener('keyup',up);window.addEventListener('blur',blur);return()=>{window.removeEventListener('keydown',down);window.removeEventListener('keyup',up);window.removeEventListener('blur',blur)}},[])useEffect(()=>{if(audio.current)audio.current.osc.frequency.setTargetAtTime(f(),audio.current.ctx.currentTime,.02)},[freq,pitch,cv]);useEffect(()=>{if(audio.current)audio.current.osc.type=wave},[wave]);useEffect(()=>{if(audio.current)audio.current.out.gain.setTargetAtTime(volume*(muted?0:1),audio.current.ctx.currentTime,.02)},[volume,muted]);useEffect(()=>{modUpdate()},[mod,modAmount,freq,pitch]);useEffect(()=>{updateLfo()},[lfoOn,lfoRate,lfoDepth,lfoWave,freq,pitch]);useEffect(()=>()=>{try{audio.current?.ctx.close()}catch{}},[]);
-const knob=(label:string,v:number,min:number,max:number,step:number,set:(n:number)=>void,txt:string,accent=false)=><label className="control"><span className="control-name">{label}</span><input type="range" min={min} max={max} step={step} value={v} onChange={e=>set(+e.target.value)}/><span className="value">{txt}</span></label>;
-const toggle=(label:string,v:boolean,fn:()=>void)=><button className={'toggle '+(v?'on':'')} onClick={fn}><i className="toggle-led"/>{label}</button>;
-return <main className="shell"><header className="topbar"><div className="brand">THE <b>GAZE</b><span className="version"> / 01</span></div><div className="status"><i/> AUDIO ENGINE READY</div></header><section className="intro"><div className="eyebrow">SINGLE VOICE · EXPERIMENT 001</div><h1>VOICE</h1><p>One oscillator · envelope · output</p></section><div className="rack">
-<section className="module oscillator"><div className="module-head"><span className="module-number">01</span><div><h2>OSCILLATOR</h2><small>MONO SIGNAL GENERATOR</small></div><span className={'module-led '+(active&&!muted?'lit':'')}/></div><div className="osc-display"><div className="wave-label">{wave.toUpperCase()} · {f().toFixed(1)} Hz</div><div className="waveform"><svg viewBox="0 0 600 100" preserveAspectRatio="none"><path d={wave==='sawtooth'?'M0 88 L100 12 L100 88 L200 12 L200 88 L300 12 L300 88 L400 12 L400 88 L500 12 L500 88 L600 12':wave==='square'?'M0 80 L0 20 L150 20 L150 80 L300 80 L300 20 L450 20 L450 80 L600 80':wave==='triangle'?'M0 80 L75 20 L150 80 L225 20 L300 80 L375 20 L450 80 L525 20 L600 80':'M0 50 Q75 0 150 50 T300 50 T450 50 T600 50'}/></svg></div></div><div className="osc-controls"><div className="wave-select"><label>WAVEFORM</label><div className="select-buttons">{(['sine','triangle','sawtooth','square'] as Wave[]).map(w=><button className={wave===w?'selected':''} onClick={()=>Sw(w)} key={w}>{w==='sawtooth'?'SAW':w.toUpperCase()}</button>)}</div></div>{knob('TUNE',freq,20,2000,1,Sf,freq.toFixed(0)+' Hz')}</div><div className="voice-controls">{toggle('MUTE',muted,()=>Sm(!muted))}{knob('PITCH',pitch,-24,24,1,Sp,(pitch>0?'+':'')+pitch+' semitones')}{toggle('MOD',mod,()=>Sm2(!mod))}</div><div className="frequency-note">FREQUENCY <span>{f().toFixed(1)} Hz · base 20 Hz—2 kHz</span></div></section>
-<section className="module lfo-module"><div className="module-head"><span className="module-number">03</span><div><h2>LFO</h2><small>LOW FREQUENCY OSCILLATOR · PITCH</small></div><span className={'module-led '+(lfoOn?'lit':'')}/></div><div className="lfo-controls"><div className="wave-select"><label>WAVEFORM</label><div className="select-buttons">{(['sine','triangle','sawtooth','square'] as Wave[]).map(w=><button className={lfoWave===w?'selected':''} onClick={()=>Slw(w)} key={w}>{w==='sawtooth'?'SAW':w.toUpperCase()}</button>)}</div></div>{knob('RATE',lfoRate,.1,20,.1,Slr,lfoRate.toFixed(1)+' Hz')}{knob('DEPTH',lfoDepth,0,1,.01,Sld,Math.round(lfoDepth*100)+' %')}</div><div className="voice-controls">{toggle('LFO ON',lfoOn,()=>Slon(!lfoOn))}<span className="lfo-note">Modulates oscillator pitch · Depth 0–100%</span></div></section><section className="module envelope"><div className="module-head"><span className="module-number">02</span><div><h2>ENVELOPE</h2><small>ATT / DEC / SUS / RLS</small></div><span className={'module-led '+(active?'lit':'')}/></div><div className="env-visual"><svg viewBox="0 0 600 160" preserveAspectRatio="none"><path className="env-grid" d="M0 130 H600 M0 80 H600 M0 30 H600 M150 0 V160 M300 0 V160 M450 0 V160"/><path className="env-line" d={`M0 130 L${Math.max(30,attack*220)} 20 L${Math.max(30,attack*220)+decay*160} ${130-sustain*100} L${Math.max(30,attack*220)+decay*160+130} ${130-sustain*100} L600 130`}/></svg></div><div className="env-controls">{knob('ATT',attack,.01,2,.01,Sa,attack.toFixed(2)+' s')}{knob('DEC',decay,.01,2,.01,Sd,decay.toFixed(2)+' s')}{knob('SUS',sustain,0,1,.01,Ss,Math.round(sustain*100)+' %')}{knob('RLS',release,.01,3,.01,Sr,release.toFixed(2)+' s')}</div><div className="voice-controls secondary">{toggle('HOLD',hold,()=>{Sh(!hold);if(!hold){if(!audio.current)start();else gateOn()}else gateOff()})}{knob('CV MOD AMOUNT',modAmount,0,1,.01,Sma,Math.round(modAmount*100)+' %')}{knob('CV MOD IN',cv,-1,1,.01,Sc,cv.toFixed(2))}{knob('ENV IN',envIn,0,1,.01,Se,Math.round(envIn*100)+' %')}</div><div className="env-out"><label>ENV OUT</label><div className="env-out-meter"><i style={{width:active?Math.max(8,sustain*100)+'%':'0%'}}/></div><span>{active?'GATE / ENVELOPE ACTIVE':'0 V'}</span></div></section>
-<section className="module sequencer"><div className="module-head"><span className="module-number">05</span><div><h2>TRIPLET SEQUENCER</h2><small>12 STEPS · 3 SUBDIVISIONS / BEAT</small></div><span className={'module-led '+(seqPlaying?'lit':'')}/></div><div className="seq-top"><label className="control"><span className="control-name">TEMPO</span><input type="range" min="40" max="240" step="1" value={seqTempo} onChange={e=>Stempo(+e.target.value)}/><span className="value">{seqTempo} BPM</span></label><button className={'toggle '+(seqPlaying?'on':'')} onClick={()=>{if(!seqPlaying&&!audio.current)start();Splaying(!seqPlaying);if(seqPlaying){Spos(-1);gateOff()}}}>{seqPlaying?'STOP':'PLAY'}</button><button className="toggle" onClick={()=>Ssteps(Array(12).fill(false))}>CLEAR</button></div><div className="seq-grid">{seqSteps.map((on,i)=><button key={i} className={'seq-step '+(on?'enabled':'')+(seqPos===i?' current':'')} onClick={()=>Ssteps(prev=>prev.map((v,j)=>j===i?!v:v))}><span>{String(i+1).padStart(2,'0')}</span><i/></button>)}</div><div className="seq-caption">12-step loop · Triplet grid · Steps toggle ON/OFF · Pitch follows current oscillator tuning</div></section><section className="module output"><div className="module-head"><span className="module-number">04</span><div><h2>OUTPUT</h2><small>AMPLITUDE / MONITOR</small></div><span className={'module-led '+(active?'lit':'')}/></div><div className="output-row">{knob('LEVEL',volume,0,1,.01,Sv,Math.round(volume*100)+' %')}<div className="meter"><label>OSC STATUS</label><div className="meter-bars">{Array.from({length:5},(_,i)=><i key={i} className={active&&!muted&&i===0?'on':''}/>)}</div><span>1 · {active&&!muted?'ACTIVE':'MUTED / OFF'}</span></div></div><button className={'gate-button '+(active?'pressed':'')} onPointerDown={e=>{e.currentTarget.setPointerCapture(e.pointerId);if(!audio.current)start();else gateOn()}} onPointerUp={()=>{if(!hold)gateOff()}} onPointerCancel={()=>{if(!hold)gateOff()}} onPointerLeave={()=>{if(active&&!hold)gateOff()}}>{active?'GATE ON':'GATE'}<small>SPACE = GATE · Z–M / Q–P = NOTES</small></button></section></div><footer><span>THE GAZE — MODULAR AUDIO LAB</span><span>PROTOTYPE 01 / VOICE</span></footer></main>}
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AudioEngine } from './audio/AudioEngine';
+import type { EngineSettings } from './audio/AudioEngine';
+import type { FilterKind, Waveform } from './audio/types';
+import { defaultSettings } from './state/defaults';
+
+const waveforms: Waveform[] = ['sine', 'triangle', 'sawtooth', 'square'];
+const filterTypes: FilterKind[] = ['lowpass', 'highpass', 'bandpass', 'notch'];
+const keyboardKeys = ['a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l'];
+const keyboardNotes = ['A', 'A♯', 'B', 'C', 'C♯', 'D', 'D♯', 'E', 'F'];
+type SectionTitleProps = { index: string; title: string; note: string };
+function SectionTitle({ index, title, note }: SectionTitleProps) {
+  return <div className="section-title"><span>{index}</span><div><h2>{title}</h2><small>{note}</small></div></div>;
+}
+
+export default function App() {
+  const [settings, setSettings] = useState<EngineSettings>(() => structuredClone(defaultSettings));
+  const [engine, setEngine] = useState<AudioEngine | null>(null);
+  const [running, setRunning] = useState(false);
+  const [micOn, setMicOn] = useState(false);
+  const [fileName, setFileName] = useState('NO FILE LOADED');
+  const [fileLoaded, setFileLoaded] = useState(false);
+  const [filePlaying, setFilePlaying] = useState(false);
+  const [gate, setGate] = useState(false);
+  const [level, setLevel] = useState(0);
+  const [error, setError] = useState('');
+  const [octave, setOctave] = useState(4);
+  const [pressedKeys, setPressedKeys] = useState<string[]>([]);
+  const heldKeys = useRef(new Set<string>());
+  const engineRef = useRef<AudioEngine | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+
+  const patch = <K extends keyof EngineSettings>(key: K, value: EngineSettings[K]) => setSettings(s => ({ ...s, [key]: value }));
+  const patchOsc = (index: number, patchValue: Partial<EngineSettings['oscillators'][number]>) =>
+    patch('oscillators', settings.oscillators.map((o, i) => i === index ? { ...o, ...patchValue } : o));
+
+  const ensureEngine = useCallback(async () => {
+    let next = engineRef.current;
+    if (!next) {
+      next = new AudioEngine(); next.configure(settings); engineRef.current = next; setEngine(next);
+    }
+    await next.start(); setRunning(true); setError(''); return next;
+  }, [settings]);
+
+  useEffect(() => { engine?.configure(settings); }, [engine, settings]);
+  useEffect(() => {
+    if (!engine) return;
+    const syncState = () => setRunning(engine.state === 'running');
+    engine.onStateChange = syncState;
+    syncState();
+    return () => { engine.onStateChange = null; };
+  }, [engine]);
+  useEffect(() => {
+    if (!engine || !running) return;
+    let frame = 0;
+    const tick = () => { setLevel(engine.readLevel()); frame = requestAnimationFrame(tick); };
+    tick(); return () => cancelAnimationFrame(frame);
+  }, [engine, running]);
+  useEffect(() => {
+    engineRef.current = engine;
+    return () => { if (engineRef.current === engine) engineRef.current = null; void engine?.dispose(); };
+  }, [engine]);
+
+  useEffect(() => {
+    const isEditable = (target: EventTarget | null) => {
+      if (!(target instanceof HTMLElement)) return false;
+      return target.isContentEditable || target.closest('[contenteditable="true"]') !== null
+        || target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT';
+    };
+    const keydown = (event: KeyboardEvent) => {
+      if (event.ctrlKey || event.metaKey || event.altKey || isEditable(event.target)) return;
+      const key = event.key.toLowerCase();
+      const index = keyboardKeys.indexOf(key);
+      if (index < 0 || event.repeat || heldKeys.current.has(key)) return;
+      event.preventDefault();
+      heldKeys.current.add(key);
+      setPressedKeys([...heldKeys.current]);
+      const midi = 21 + octave * 12 + index;
+      const frequency = 440 * Math.pow(2, (midi - 69) / 12);
+      void (async () => {
+        try {
+          const audio = await ensureEngine();
+          if (heldKeys.current.has(key)) audio.noteOn(key, frequency, settings);
+        } catch (e) {
+          heldKeys.current.delete(key); setPressedKeys([...heldKeys.current]);
+          setError(e instanceof Error ? e.message : 'Could not play keyboard note.');
+        }
+      })();
+    };
+    const release = (key: string) => {
+      if (!heldKeys.current.delete(key)) return;
+      engine?.noteOff(key, settings.envelope.release);
+      setPressedKeys([...heldKeys.current]);
+    };
+    const keyup = (event: KeyboardEvent) => release(event.key.toLowerCase());
+    const clearHeld = () => {
+      heldKeys.current.forEach(key => engine?.noteOff(key, settings.envelope.release));
+      heldKeys.current.clear(); setPressedKeys([]);
+    };
+    window.addEventListener('keydown', keydown);
+    window.addEventListener('keyup', keyup);
+    window.addEventListener('blur', clearHeld);
+    document.addEventListener('visibilitychange', clearHeld);
+    return () => {
+      window.removeEventListener('keydown', keydown); window.removeEventListener('keyup', keyup);
+      window.removeEventListener('blur', clearHeld); document.removeEventListener('visibilitychange', clearHeld);
+    };
+  }, [engine, ensureEngine, octave, settings]);
+
+  const toggleRun = async () => {
+    try {
+      const currentEngine = engineRef.current;
+      if (currentEngine?.state === 'running') {
+        await currentEngine.stop(); heldKeys.current.clear(); setPressedKeys([]);
+        setRunning(false); setGate(false); setFilePlaying(false); setMicOn(false);
+      }
+      else await ensureEngine();
+    } catch (e) { setError(e instanceof Error ? e.message : 'Could not start audio.'); }
+  };
+  const toggleGate = async () => {
+    try {
+      const audio = await ensureEngine();
+      if (gate) { audio.gateOff(); setGate(false); } else { audio.gateOn(); setGate(true); }
+    } catch (e) { setError(e instanceof Error ? e.message : 'Could not trigger envelope.'); }
+  };
+  const toggleMic = async () => {
+    try {
+      const audio = await ensureEngine();
+      if (micOn) { await audio.disconnectMicrophone(); setMicOn(false); }
+      else { await audio.connectMicrophone(); audio.gateOn(); setGate(true); setMicOn(true); }
+      setError('');
+    } catch (e) { setError(e instanceof Error ? e.message : 'Microphone access failed.'); }
+  };
+  const loadFile = async (file?: File) => {
+    if (!file) return;
+    try { const audio = await ensureEngine(); await audio.loadFile(file); setFileName(file.name); setFileLoaded(true); setFilePlaying(false); setError(''); }
+    catch (e) { setError(e instanceof Error ? e.message : 'Could not decode this audio file.'); }
+  };
+  const toggleFile = async () => {
+    if (!engine || !fileLoaded) return;
+    try {
+      if (filePlaying) { engine.stopFile(); engine.gateOff(); setGate(false); setFilePlaying(false); }
+      else { await engine.playFile(() => { setFilePlaying(false); setGate(false); }); engine.gateOn(); setGate(true); setFilePlaying(true); }
+    } catch (e) { setError(e instanceof Error ? e.message : 'Could not play this file.'); }
+  };
+  const range = (label: string, value: number, min: number, max: number, step: number, update: (v: number) => void, display: string) =>
+    <label className="range-control"><span>{label}</span><input type="range" min={min} max={max} step={step} value={value} onChange={e => update(Number(e.target.value))}/><b>{display}</b></label>;
+
+  return <main className="lab">
+    <header className="topbar"><a className="wordmark" href="#top">THE <b>GAZE</b><span> / AUDIO LAB 01</span></a><div className="engine-state"><i className={running ? 'lit' : ''}/>{running ? 'ENGINE RUNNING' : 'ENGINE SUSPENDED'}</div><button className={'transport ' + (running ? 'active' : '')} onClick={() => void toggleRun()}>{running ? 'STOP ENGINE' : 'START ENGINE'}<span>↗</span></button></header>
+    <section className="hero" id="top"><div className="eyebrow">EXPERIMENTAL MATHEMATICAL AUDIO LABORATORY <span>BUILD 001 / PHASE 01</span></div><h1>THE <em>GAZE</em></h1><p>Shape matter in motion.</p><div className="hero-mark" aria-hidden="true"><i/><i/><i/><i/><i/><i/><i/><i/><i/></div></section>
+
+    <section className="panel source-panel"><SectionTitle index="01" title="SOURCE" note="GENERATORS / INPUT / SAMPLE"/><div className="osc-grid">{settings.oscillators.map((osc, i) => <article className={'osc-card ' + (osc.enabled ? 'enabled' : '')} key={i}>
+      <div className="osc-head"><span>OSCILLATOR 0{i + 1}</span><button className={'power ' + (osc.enabled ? 'on' : '')} aria-label={`Toggle oscillator ${i + 1}`} onClick={() => patchOsc(i, { enabled: !osc.enabled })}><i/></button></div>
+      <div className="osc-wave"><span>{osc.waveform.toUpperCase()}</span><svg viewBox="0 0 220 54" preserveAspectRatio="none" aria-hidden="true"><path d={osc.waveform === 'square' ? 'M0 43V11H55V43H110V11H165V43H220' : osc.waveform === 'sawtooth' ? 'M0 44L54 10V44L109 10V44L164 10V44L220 10' : osc.waveform === 'triangle' ? 'M0 43L27 10L55 43L82 10L110 43L137 10L165 43L192 10L220 43' : 'M0 27C18 0 37 0 55 27S92 54 110 27S147 0 165 27S202 54 220 27'}/></svg></div>
+      <div className="wave-pills">{waveforms.map(w => <button key={w} className={osc.waveform === w ? 'selected' : ''} onClick={() => patchOsc(i, { waveform: w })}>{w === 'sawtooth' ? 'SAW' : w.toUpperCase()}</button>)}</div>
+      {range('FREQUENCY', osc.frequency, 20, 2000, 1, v => patchOsc(i, { frequency: v }), `${osc.frequency} Hz`)}
+      {range('PHASE', osc.phase, 0, 360, 1, v => patchOsc(i, { phase: v }), `${osc.phase}°`)}
+      {range('LEVEL', osc.level, 0, 1, 0.01, v => patchOsc(i, { level: v }), `${Math.round(osc.level * 100)}%`)}
+    </article>)}</div>
+      <div className="input-grid"><article className={'input-card ' + (micOn ? 'active-input' : '')}><div className="input-symbol">◉</div><div className="input-copy"><b>EXTERNAL INPUT</b><span>MICROPHONE / LINE IN</span></div><button className="small-action" onClick={() => void toggleMic()}>{micOn ? 'DISCONNECT' : 'CONNECT INPUT'}</button></article>
+      <article className={'input-card ' + (fileLoaded ? 'active-input' : '')}><div className="input-symbol">▤</div><div className="input-copy"><b>AUDIO FILE</b><span title={fileName}>{fileName}</span></div><input ref={fileInput} hidden type="file" accept="audio/*,.wav,.mp3,.ogg,.flac,.m4a" onChange={e => void loadFile(e.target.files?.[0])}/><button className="small-action" onClick={() => fileInput.current?.click()}>{fileLoaded ? 'CHANGE FILE' : 'LOAD FILE'}</button><button className="file-play" disabled={!fileLoaded} onClick={() => void toggleFile()}>{filePlaying ? 'STOP' : 'PLAY'}</button></article></div>
+    </section>
+
+    <section className="panel keyboard-panel"><SectionTitle index="KEYBOARD" title="KEYBOARD" note="COMPUTER INPUT / POLYPHONIC NOTE TRIGGER"/><div className="keyboard-top"><p>Hold A through L to play · release a key to release its note</p><label>OCTAVE <select aria-label="Keyboard octave" value={octave} onChange={event => setOctave(Number(event.target.value))}>{Array.from({ length: 7 }, (_, i) => i + 1).map(value => <option key={value} value={value}>{value}</option>)}</select></label></div><div className="keybed" aria-label={`Keyboard octave ${octave}`}>{keyboardKeys.map((key, index) => <div key={key} className={'computer-key ' + (pressedKeys.includes(key) ? 'pressed' : '')}><b>{key.toUpperCase()}</b><span>{keyboardNotes[index]}{index < 3 ? octave : octave + 1}</span></div>)}</div></section>
+
+    <section className="panel control-panel"><SectionTitle index="02" title="CONTROL" note="AMPLITUDE / MODULATION / RESPONSE"/><div className="control-grid"><article className="submodule"><div className="sub-head"><h3>ADSR ENVELOPE</h3><span>AMPLITUDE CONTOUR</span></div><div className="envelope-shape"><svg viewBox="0 0 500 110" preserveAspectRatio="none"><path className="shape-grid" d="M0 90H500M0 55H500M0 20H500M100 0V110M200 0V110M300 0V110M400 0V110"/><path className="shape-line" d={`M0 90L${Math.max(28, settings.envelope.attack * 80 + 20)} 12L${Math.max(28, settings.envelope.attack * 80 + 20) + settings.envelope.decay * 50} ${90 - settings.envelope.sustain * 68}H390L500 90`}/></svg></div><div className="four-ranges">{range('ATTACK', settings.envelope.attack, 0.005, 3, 0.005, v => patch('envelope', { ...settings.envelope, attack: v }), `${settings.envelope.attack.toFixed(2)} s`)}{range('DECAY', settings.envelope.decay, 0.005, 4, 0.005, v => patch('envelope', { ...settings.envelope, decay: v }), `${settings.envelope.decay.toFixed(2)} s`)}{range('SUSTAIN', settings.envelope.sustain, 0, 1, 0.01, v => patch('envelope', { ...settings.envelope, sustain: v }), `${Math.round(settings.envelope.sustain * 100)}%`)}{range('RELEASE', settings.envelope.release, 0.005, 8, 0.005, v => patch('envelope', { ...settings.envelope, release: v }), `${settings.envelope.release.toFixed(2)} s`)}</div></article>
+      <article className="submodule"><div className="sub-head"><h3>LFO</h3><button className={'text-switch ' + (settings.lfo.enabled ? 'switch-on' : '')} onClick={() => patch('lfo', { ...settings.lfo, enabled: !settings.lfo.enabled })}>{settings.lfo.enabled ? 'ACTIVE' : 'BYPASSED'}</button></div><p className="sub-description">LOW FREQUENCY OSCILLATOR → FILTER CUTOFF</p><div className="lfo-select">{waveforms.map(w => <button key={w} className={settings.lfo.waveform === w ? 'selected' : ''} onClick={() => patch('lfo', { ...settings.lfo, waveform: w })}>{w === 'sawtooth' ? 'SAW' : w.toUpperCase()}</button>)}</div>{range('RATE', settings.lfo.rate, 0.05, 20, 0.05, v => patch('lfo', { ...settings.lfo, rate: v }), `${settings.lfo.rate.toFixed(2)} Hz`)}{range('DEPTH', settings.lfo.depth, 0, 1, 0.01, v => patch('lfo', { ...settings.lfo, depth: v }), `${Math.round(settings.lfo.depth * 100)}%`)}</article></div>
+      <article className="submodule filter-module"><div className="sub-head"><h3>DYNAMIC FILTER</h3><span>BIQUAD / REAL TIME</span></div><div className="filter-types">{filterTypes.map(t => <button key={t} className={settings.filter.type === t ? 'selected' : ''} onClick={() => patch('filter', { ...settings.filter, type: t })}>{t.toUpperCase()}</button>)}</div><div className="filter-ranges">{range('CUTOFF', settings.filter.frequency, 20, 20000, 1, v => patch('filter', { ...settings.filter, frequency: v }), `${Math.round(settings.filter.frequency)} Hz`)}{range('RESONANCE', settings.filter.resonance, 0.1, 18, 0.1, v => patch('filter', { ...settings.filter, resonance: v }), settings.filter.resonance.toFixed(1))}</div><div className="filter-response"><span>20 Hz</span><svg viewBox="0 0 420 55" preserveAspectRatio="none"><path d="M0 12H130Q164 12 184 25T226 45H420"/><line x1="190" y1="3" x2="190" y2="52"/></svg><span>20 kHz</span></div></article>
+    </section>
+
+    <section className="panel process-panel"><SectionTitle index="03" title="PROCESS" note="ALIEN PROCESSING ENGINE / CLASSIC EFFECTS"/><p className="section-note">Experimental processors are reserved for the next implementation phase.</p><div className="architecture-grid">{['TEMPORAL FRACTURE', 'SPECTRAL MORPHOGENESIS', 'NON-EUCLIDEAN SPACE', 'ATTRACTOR ENGINE', 'ORACLE ENGINE', 'MUTATION MATRIX'].map((name, i) => <div className="architecture-node" key={name}><span>AE / 0{i + 1}</span><b>{name}</b><small>NOT IMPLEMENTED</small></div>)}</div><div className="effects-row"><b>CLASSIC EFFECTS</b><span>SIGNATURE REVERB</span><span>SIGNATURE DISTORTION</span><span>SIGNATURE DELAY</span><i>PLANNED</i></div></section>
+
+    <section className="panel routing-panel"><SectionTitle index="04" title="ROUTING" note="SIGNAL PATH / PHASE 01"/><div className="route-flow"><div className="route-source"><span>INPUT SOURCES</span><b>OSC 01–03 · MIC · FILE</b></div><i className="route-line"/><div className="route-node">SOURCE MIXER</div><i className="route-line"/><div className="route-node">ADSR VCA</div><i className="route-line"/><div className="route-node">DYNAMIC FILTER</div><i className="route-line"/><div className="route-output">STEREO OUT</div></div><p className="route-caption">SERIAL ROUTE ACTIVE · PARALLEL ROUTING AND CONTROLLED FEEDBACK RESERVED FOR A LATER PHASE</p></section>
+
+    <section className="panel output-panel"><SectionTitle index="05" title="OUTPUT" note="STEREO MONITOR / MASTER"/><div className="output-controls">{range('MASTER LEVEL', settings.master, 0, 1, 0.01, v => patch('master', v), `${Math.round(settings.master * 100)}%`)}<button className={'mute-button ' + (settings.muted ? 'muted' : '')} onClick={() => patch('muted', !settings.muted)}>{settings.muted ? 'MUTED' : 'MUTE'}</button><button className={'gate-trigger ' + (gate ? 'triggered' : '')} onClick={() => void toggleGate()}>{gate ? 'GATE OFF' : 'GATE ON'}<span>ADSR TRIGGER</span></button><div className="level-monitor"><span>OUTPUT RMS</span><div className="meter-track"><i style={{ width: `${Math.min(100, level * 420)}%` }}/></div><b>{(20 * Math.log10(Math.max(level, 0.00001))).toFixed(1)} dBFS</b></div></div></section>
+    {error && <div className="error-message" role="status">{error}<button onClick={() => setError('')}>DISMISS</button></div>}
+    <footer><span>THE GAZE / EXPERIMENTAL AUDIO SYSTEMS</span><span>WEB AUDIO API · DSP GRAPH 001</span></footer>
+  </main>;
+}

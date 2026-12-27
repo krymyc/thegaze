@@ -1,0 +1,99 @@
+import type { AudioProcessor, EnvelopeSettings, FilterKind, OscillatorSettings, Waveform } from './types';
+
+const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
+
+/** Native AudioWorklet-backed processors can implement this same contract later. */
+export class AudioWorkletProcessorAdapter<TConfig> implements AudioProcessor<TConfig> {
+  readonly id: string;
+  readonly input: AudioWorkletNode;
+  readonly output: AudioWorkletNode;
+  private constructor(id: string, node: AudioWorkletNode) { this.id = id; this.input = node; this.output = node; }
+  static async create<TConfig>(context: AudioContext, id: string, moduleUrl: string, processorName: string) {
+    await context.audioWorklet.addModule(moduleUrl);
+    return new AudioWorkletProcessorAdapter<TConfig>(id, new AudioWorkletNode(context, processorName));
+  }
+  configure(config: TConfig) { this.input.port.postMessage({ type: 'configure', config }); }
+  dispose() { this.input.port.postMessage({ type: 'dispose' }); this.input.disconnect(); this.input.port.close(); }
+}
+
+export class NativeFilterProcessor implements AudioProcessor<{ frequency: number; resonance: number; type: FilterKind }> {
+  readonly id = 'dynamic-filter';
+  readonly input: BiquadFilterNode;
+  readonly output: BiquadFilterNode;
+  constructor(context: BaseAudioContext) {
+    this.input = context.createBiquadFilter(); this.output = this.input;
+    this.input.type = 'lowpass'; this.input.frequency.value = 12000; this.input.Q.value = 0.7;
+  }
+  configure({ frequency, resonance, type }: { frequency: number; resonance: number; type: FilterKind }) {
+    const t = this.input.context.currentTime;
+    this.input.type = type;
+    this.input.frequency.setTargetAtTime(clamp(frequency, 20, 20000), t, 0.025);
+    this.input.Q.setTargetAtTime(clamp(resonance, 0.1, 18), t, 0.025);
+  }
+  dispose() { this.input.disconnect(); }
+}
+
+export class OscillatorVoice {
+  readonly oscillator: OscillatorNode;
+  readonly level: GainNode;
+  private context: BaseAudioContext;
+  private settings: OscillatorSettings | null = null;
+  constructor(context: BaseAudioContext, destination: AudioNode) {
+    this.context = context; this.oscillator = context.createOscillator(); this.level = context.createGain();
+    this.oscillator.connect(this.level); this.level.connect(destination); this.oscillator.start();
+  }
+  configure(settings: OscillatorSettings) {
+    this.settings = settings;
+    const now = this.context.currentTime;
+    this.oscillator.frequency.setTargetAtTime(clamp(settings.frequency, 20, 20000), now, 0.02);
+    this.level.gain.setTargetAtTime(settings.enabled ? clamp(settings.level, 0, 1) : 0, now, 0.02);
+    this.oscillator.setPeriodicWave(makeWave(this.context, settings.waveform, settings.phase));
+  }
+  configureNote(settings: OscillatorSettings, frequency: number) {
+    this.settings = settings;
+    const now = this.context.currentTime;
+    this.oscillator.frequency.setTargetAtTime(clamp(frequency, 20, 20000), now, 0.012);
+    this.level.gain.setTargetAtTime(settings.enabled ? clamp(settings.level, 0, 0.35) : 0, now, 0.012);
+    this.oscillator.setPeriodicWave(makeWave(this.context, settings.waveform, settings.phase));
+  }
+  dispose() { try { this.oscillator.stop(); } catch { /* already stopped */ } this.oscillator.disconnect(); this.level.disconnect(); }
+}
+
+function makeWave(context: BaseAudioContext, shape: Waveform, degrees: number) {
+  const real = new Float32Array(65), imag = new Float32Array(65), phase = degrees * Math.PI / 180;
+  for (let n = 1; n < 65; n++) {
+    let sine = 0;
+    if (shape === 'sine') sine = n === 1 ? 1 : 0;
+    if (shape === 'square' && n % 2 === 1) sine = 4 / (Math.PI * n);
+    if (shape === 'sawtooth') sine = 2 * (n % 2 ? 1 : -1) / (Math.PI * n);
+    if (shape === 'triangle' && n % 2 === 1) sine = 8 * (n % 4 === 1 ? 1 : -1) / (Math.PI * Math.PI * n * n);
+    real[n] = sine * Math.sin(n * phase);
+    imag[n] = sine * Math.cos(n * phase);
+  }
+  return context.createPeriodicWave(real, imag, { disableNormalization: false });
+}
+
+export class EnvelopeProcessor {
+  readonly id = 'adsr-envelope';
+  readonly input: GainNode;
+  readonly output: GainNode;
+  private context: BaseAudioContext;
+  private settings: EnvelopeSettings = { attack: 0.03, decay: 0.25, sustain: 0.7, release: 0.4 };
+  constructor(context: BaseAudioContext) {
+    this.context = context; this.input = context.createGain(); this.output = context.createGain();
+    this.input.gain.value = 1; this.output.gain.value = 0;
+  }
+  configure(settings: EnvelopeSettings) { this.settings = settings; }
+  gateOn() {
+    const { attack, decay, sustain } = this.settings, p = this.output.gain, t = this.context.currentTime;
+    p.cancelScheduledValues(t); p.setValueAtTime(p.value, t);
+    p.linearRampToValueAtTime(1, t + clamp(attack, 0.005, 8));
+    p.linearRampToValueAtTime(clamp(sustain, 0, 1), t + clamp(attack, 0.005, 8) + clamp(decay, 0.005, 8));
+  }
+  gateOff() {
+    const p = this.output.gain, t = this.context.currentTime;
+    p.cancelScheduledValues(t); p.setValueAtTime(p.value, t);
+    p.linearRampToValueAtTime(0, t + clamp(this.settings.release, 0.005, 12));
+  }
+  dispose() { this.input.disconnect(); this.output.disconnect(); }
+}
