@@ -2,6 +2,7 @@ import { EnvelopeProcessor, NativeFilterProcessor, OscillatorVoice, TemporalFrac
 import { AudioRoutingMatrix } from './AudioRoutingMatrix';
 import { ModulationMatrix } from './ModulationMatrix';
 import type { EnvelopeSettings, FilterKind, OscillatorSettings, TemporalFractureSettings } from './types';
+import type { NoteMappingSettings } from './NoteMapping';
 
 export interface EngineSettings {
   oscillators: OscillatorSettings[];
@@ -10,6 +11,7 @@ export interface EngineSettings {
   lfo: { enabled: boolean; waveform: OscillatorType; rate: number; depth: number };
   filter: { frequency: number; resonance: number; type: FilterKind };
   temporalFracture: TemporalFractureSettings;
+  noteMapping: NoteMappingSettings;
   master: number;
   muted: boolean;
 }
@@ -184,7 +186,13 @@ export class AudioEngine {
       if (!changed) return;
       this.keyboardVoices.forEach(voice => {
         if (voice.noteFrequency > 0) {
-          voice.oscillators[index]?.configureNote(setting, voice.noteFrequency * setting.frequency / 110);
+          (() => {
+            const originalRatio = setting.frequency / 110;
+            const harmonicAmount = Math.max(0, Math.min(1, s.noteMapping.harmonicStructure / 100));
+            const ratio = originalRatio + (([1, 2, 3][index] ?? 1) - originalRatio) * harmonicAmount;
+            const shifted = voice.noteFrequency * Math.pow(2, s.noteMapping.spectralShift / 12);
+            voice.oscillators[index]?.configureNote(setting, shifted * ratio);
+          })();
         }
       });
       this.oscillatorSettings[index] = { ...setting };
@@ -220,7 +228,13 @@ export class AudioEngine {
     voice.envelopes.forEach((envelope, index) => envelope.configure(sourceEnvelopeSettings[index]));
     voice.oscillators.forEach((oscillator, i) => {
       const setting = settings.oscillators[i];
-      if (setting) oscillator.configureNote(setting, frequency * setting.frequency / 110);
+      if (setting) {
+        const originalRatio = setting.frequency / 110;
+        const harmonicAmount = Math.max(0, Math.min(1, settings.noteMapping.harmonicStructure / 100));
+        const ratio = originalRatio + (([1, 2, 3][i] ?? 1) - originalRatio) * harmonicAmount;
+        const shiftedFrequency = frequency * Math.pow(2, settings.noteMapping.spectralShift / 12);
+        oscillator.configureNote(setting, shiftedFrequency * ratio);
+      }
     });
     voice.envelopes.forEach(envelope => envelope.gateOn());
   }
