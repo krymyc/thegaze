@@ -2,7 +2,6 @@ export type Waveform = 'sine' | 'triangle' | 'sawtooth' | 'square';
 export type FilterKind = 'lowpass' | 'highpass' | 'bandpass' | 'notch';
 export type ModuleStatus = 'architectural' | 'available';
 
-/** A node-producing DSP unit. Implementations stay independent of React. */
 export interface AudioProcessor<TConfig = unknown> {
   readonly id: string;
   readonly input: AudioNode;
@@ -24,4 +23,13 @@ export interface EnvelopeSettings {
   decay: number;
   sustain: number;
   release: number;
+}
+
+export interface TemporalFractureSettings {
+  enabled: boolean;
+  rate: number;
+  fragment: number;
+  scatter: number;
+  feedback: number;
+  mix: number;
 }
