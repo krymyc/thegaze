@@ -100,3 +100,9 @@
 .sequencer-step.current{outline:2px solid #d5bd79;outline-offset:1px}
 .sequencer-step.current i{background:#e5ca83;box-shadow:0 0 9px #e5ca8377}
 @media(max-width:700px){.keybed{grid-template-columns:repeat(6,minmax(0,1fr))}.sequencer-steps{grid-template-columns:repeat(8,minmax(0,1fr))}.sequencer-heading{align-items:flex-start;flex-direction:column}.sequencer-transport{flex-wrap:wrap}}
+
+
+/* Browser-reported output latency diagnostics */
+.latency-readout{display:flex;gap:24px;flex-wrap:wrap;margin:0 0 18px;color:var(--muted,#888);font:10px/1.4 inherit;letter-spacing:.08em}
+.latency-readout span{display:flex;gap:8px;align-items:center}
+.latency-readout b{color:var(--text,#eee);font-variant-numeric:tabular-nums;font-weight:600}
