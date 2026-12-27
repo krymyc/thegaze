@@ -115,10 +115,10 @@ export class OscillatorVoice {
     this.level.gain.setTargetAtTime(settings.enabled ? clamp(settings.level, 0, 1) : 0, now, 0.02);
     this.oscillator.setPeriodicWave(makeWave(this.context, settings.waveform, settings.phase));
   }
-  configureNote(settings: OscillatorSettings, frequency: number) {
+  configureNote(settings: OscillatorSettings, frequency: number, glideSeconds = 0.012) {
     this.settings = settings;
     const now = this.context.currentTime;
-    this.oscillator.frequency.setTargetAtTime(clamp(frequency, 20, 20000), now, 0.012);
+    this.oscillator.frequency.setTargetAtTime(clamp(frequency, 20, 20000), now, Math.max(0.001, glideSeconds));
     this.level.gain.setTargetAtTime(settings.enabled ? clamp(settings.level, 0, 0.35) : 0, now, 0.012);
     this.oscillator.setPeriodicWave(makeWave(this.context, settings.waveform, settings.phase));
   }
