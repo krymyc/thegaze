@@ -181,6 +181,15 @@ export class EnvelopeProcessor {
     parameter.linearRampToValueAtTime(0, time + clamp(this.settings.release, 0.005, 12));
   }
 
+  resetForNote() {
+    const parameter = this.output.gain;
+    const time = this.context.currentTime;
+    this.holdCurrentValue(time);
+    parameter.setValueAtTime(0, time);
+    this.gateHeld = false;
+    this.releasing = false;
+  }
+
   gateOn() {
     this.gateHeld = true;
     this.releasing = false;
