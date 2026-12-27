@@ -6,7 +6,6 @@ const clamp = (value: number, min: number, max: number) => Math.min(max, Math.ma
 export class WarpPitchProcessor {
   readonly input: ScriptProcessorNode;
   readonly output: GainNode;
-  private context: BaseAudioContext;
   private settings: WarpSettings;
   private ring: Float32Array[];
   private writeIndex = 0;
@@ -15,7 +14,6 @@ export class WarpPitchProcessor {
   private readonly ringSize = 32768;
 
   constructor(context: BaseAudioContext, settings: WarpSettings) {
-    this.context = context;
     this.settings = { ...settings };
     this.input = context.createScriptProcessor(1024, 2, 2);
     this.output = context.createGain();
