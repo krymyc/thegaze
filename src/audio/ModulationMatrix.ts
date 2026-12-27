@@ -22,6 +22,8 @@ interface ModulationRoute {
   sourceId: string;
   destinationId: string;
   depth: GainNode;
+  transform: GainNode | null;
+  offset: ConstantSourceNode | null;
   polarity: ModulationPolarity;
   enabled: boolean;
 }
@@ -62,14 +64,27 @@ export class ModulationMatrix {
     const polarity = options.polarity ?? source.polarity;
     const depth = this.context.createGain();
     depth.gain.value = options.enabled === false ? 0 : (options.depth ?? 0);
-    source.node.connect(depth);
-    if (polarity === 'bipolar') {
-      // A bipolar signal is expected to be centered around zero by its source.
-      depth.connect(destination.parameter);
+    let transform: GainNode | null = null;
+    let offset: ConstantSourceNode | null = null;
+    if (source.polarity !== polarity) {
+      transform = this.context.createGain();
+      offset = this.context.createConstantSource();
+      if (source.polarity === 'unipolar' && polarity === 'bipolar') {
+        transform.gain.value = 2;
+        offset.offset.value = -1;
+      } else {
+        transform.gain.value = 0.5;
+        offset.offset.value = 0.5;
+      }
+      source.node.connect(transform);
+      transform.connect(depth);
+      offset.connect(depth);
+      offset.start();
     } else {
-      depth.connect(destination.parameter);
+      source.node.connect(depth);
     }
-    this.routes.set(routeId, { sourceId, destinationId, depth, polarity, enabled: options.enabled !== false });
+    depth.connect(destination.parameter);
+    this.routes.set(routeId, { sourceId, destinationId, depth, transform, offset, polarity, enabled: options.enabled !== false });
   }
 
   configure(routeId: string, options: ModulationRouteOptions) {
@@ -91,6 +106,8 @@ export class ModulationMatrix {
     const route = this.routes.get(routeId);
     if (!route) return;
     route.depth.disconnect();
+    route.transform?.disconnect();
+    if (route.offset) { try { route.offset.stop(); } catch { /* already stopped */ } route.offset.disconnect(); }
     this.routes.delete(routeId);
   }
 
