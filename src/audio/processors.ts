@@ -104,6 +104,7 @@ export class OscillatorVoice {
   readonly level: GainNode;
   private context: BaseAudioContext;
   private settings: OscillatorSettings | null = null;
+  private waveSignature = '';
   constructor(context: BaseAudioContext, destination: AudioNode) {
     this.context = context; this.oscillator = context.createOscillator(); this.level = context.createGain();
     this.level.gain.value = 0;
@@ -114,14 +115,28 @@ export class OscillatorVoice {
     const now = this.context.currentTime;
     this.oscillator.frequency.setTargetAtTime(clamp(settings.frequency, 20, 20000), now, 0.02);
     this.level.gain.setTargetAtTime(settings.enabled ? clamp(settings.level, 0, 1) : 0, now, 0.02);
-    this.oscillator.setPeriodicWave(makeWave(this.context, settings.waveform, settings.phase));
+    const signature = `${settings.waveform}:${settings.phase}`;
+    if (signature !== this.waveSignature) {
+      this.oscillator.setPeriodicWave(makeWave(this.context, settings.waveform, settings.phase));
+      this.waveSignature = signature;
+    }
   }
-  configureNote(settings: OscillatorSettings, frequency: number, glideSeconds = 0.012) {
+  configureNote(settings: OscillatorSettings, frequency: number, glideSeconds = 0) {
     this.settings = settings;
     const now = this.context.currentTime;
-    this.oscillator.frequency.setTargetAtTime(clamp(frequency, 20, 20000), now, Math.max(0.001, glideSeconds));
-    this.level.gain.setTargetAtTime(settings.enabled ? clamp(settings.level, 0, 0.35) : 0, now, 0.012);
-    this.oscillator.setPeriodicWave(makeWave(this.context, settings.waveform, settings.phase));
+    const targetFrequency = clamp(frequency, 20, 20000);
+    if (glideSeconds > 0) this.oscillator.frequency.setTargetAtTime(targetFrequency, now, Math.max(0.001, glideSeconds));
+    else {
+      this.oscillator.frequency.cancelScheduledValues(now);
+      this.oscillator.frequency.setValueAtTime(targetFrequency, now);
+    }
+    this.level.gain.cancelScheduledValues(now);
+    this.level.gain.setValueAtTime(settings.enabled ? clamp(settings.level, 0, 0.35) : 0, now);
+    const signature = `${settings.waveform}:${settings.phase}`;
+    if (signature !== this.waveSignature) {
+      this.oscillator.setPeriodicWave(makeWave(this.context, settings.waveform, settings.phase));
+      this.waveSignature = signature;
+    }
   }
   dispose() { try { this.oscillator.stop(); } catch { /* already stopped */ } this.oscillator.disconnect(); this.level.disconnect(); }
 }
