@@ -27,12 +27,27 @@ export class AudioRoutingMatrix {
     const source = this.nodes.get(sourceId);
     const destination = this.nodes.get(destinationId);
     if (!source || !destination) throw new Error('Both audio route endpoints must be registered.');
-    if (sourceId === destinationId && !options.feedback) throw new Error('Feedback routes must be explicitly enabled.');
+    if ((sourceId === destinationId || this.wouldCreateCycle(sourceId, destinationId)) && !options.feedback) {
+      throw new Error('This route creates a feedback cycle. Enable feedback explicitly and provide a delay stage.');
+    }
     const gainNode = this.context.createGain();
     gainNode.gain.value = Math.max(0, Math.min(2, options.gain ?? 1));
     source.connect(gainNode);
     gainNode.connect(destination);
     this.routes.set(routeId, { source: sourceId, destination: destinationId, gainNode, feedback: options.feedback ?? false });
+  }
+
+  private wouldCreateCycle(sourceId: string, destinationId: string) {
+    const pending = [destinationId];
+    const visited = new Set<string>();
+    while (pending.length) {
+      const current = pending.pop()!;
+      if (current === sourceId) return true;
+      if (visited.has(current)) continue;
+      visited.add(current);
+      for (const route of this.routes.values()) if (route.source === current) pending.push(route.destination);
+    }
+    return false;
   }
 
   setGain(routeId: string, gain: number) {
