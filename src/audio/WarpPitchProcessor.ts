@@ -11,8 +11,8 @@ export class WarpPitchProcessor {
   private ring: Float32Array[];
   private writeIndex = 0;
   private phase = 0;
-  private readonly grainSize = 4096;
-  private readonly ringSize = 16384;
+  private readonly grainSize = 1024;
+  private readonly ringSize = 32768;
 
   constructor(context: BaseAudioContext, settings: WarpSettings) {
     this.context = context;
@@ -26,7 +26,7 @@ export class WarpPitchProcessor {
 
   configure(settings: WarpSettings) { this.settings = { ...settings }; }
 
-  private semitoneWarp(x: number, settings: WarpSettings) {
+  private semitoneWarp(x: number, settings: WarpSettings, phase: number) {
     const amount = clamp(x, -1, 1);
     const range = clamp(settings.range, 1, 48);
     const sign = Math.sign(amount);
@@ -45,7 +45,7 @@ export class WarpPitchProcessor {
       }
       case 'chaos': {
         const iterations = Math.max(1, Math.min(12, Math.round(settings.iterations)));
-        let state = 0.2 + magnitude * 0.6;
+        let state = 0.15 + magnitude * 0.6 + phase * 0.25;
         for (let i = 0; i < iterations; i++) state = clamp(settings.chaos * state * (1 - state), 0, 1);
         curve = state;
         break;
@@ -62,33 +62,34 @@ export class WarpPitchProcessor {
     const channels = Math.min(2, output.numberOfChannels);
     const settings = this.settings;
     const active = settings.enabled && settings.mix > 0 && settings.amount !== 0;
-    const ratio = active ? this.semitoneWarp(settings.amount, settings) : 1;
     const grain = this.grainSize;
-    for (let channel = 0; channel < channels; channel++) {
-      const source = input.numberOfChannels > channel ? input.getChannelData(channel) : input.getChannelData(0);
-      const target = output.getChannelData(channel);
-      const ring = this.ring[channel];
-      for (let i = 0; i < target.length; i++) {
+    for (let i = 0; i < output.length; i++) {
+      const ratio = active ? this.semitoneWarp(settings.amount, settings, this.phase) : 1;
+      const baseDelay = Math.min(this.ringSize - grain - 1, grain * Math.max(1.05, ratio) + 64);
+      const phaseA = this.phase;
+      const phaseB = (this.phase + 0.5) % 1;
+      const delayA = baseDelay + phaseA * grain * (1 - ratio);
+      const delayB = baseDelay + phaseB * grain * (1 - ratio);
+      const readA = (this.writeIndex - Math.max(64, Math.min(this.ringSize - 1, delayA)) + this.ringSize) % this.ringSize;
+      const readB = (this.writeIndex - Math.max(64, Math.min(this.ringSize - 1, delayB)) + this.ringSize) % this.ringSize;
+      const indexA = Math.floor(readA), indexB = Math.floor(readB);
+      const fracA = readA - indexA, fracB = readB - indexB;
+      const winA = 0.5 - 0.5 * Math.cos(2 * Math.PI * phaseA);
+      const winB = 0.5 - 0.5 * Math.cos(2 * Math.PI * phaseB);
+      for (let channel = 0; channel < channels; channel++) {
+        const source = input.getChannelData(Math.min(channel, input.numberOfChannels - 1));
+        const target = output.getChannelData(channel);
+        const ring = this.ring[channel];
         const sample = source[i] ?? 0;
         ring[this.writeIndex] = sample;
-        const phaseA = this.phase;
-        const phaseB = (this.phase + 0.5) % 1;
-        const delayA = 2048 + phaseA * grain * (ratio - 1);
-        const delayB = 2048 + phaseB * grain * (ratio - 1);
-        const readA = (this.writeIndex - Math.max(64, Math.min(this.ringSize - 1, delayA)) + this.ringSize) % this.ringSize;
-        const readB = (this.writeIndex - Math.max(64, Math.min(this.ringSize - 1, delayB)) + this.ringSize) % this.ringSize;
-        const indexA = Math.floor(readA), indexB = Math.floor(readB);
-        const fracA = readA - indexA, fracB = readB - indexB;
         const a = ring[indexA] * (1 - fracA) + ring[(indexA + 1) % this.ringSize] * fracA;
         const b = ring[indexB] * (1 - fracB) + ring[(indexB + 1) % this.ringSize] * fracB;
-        const winA = 0.5 - 0.5 * Math.cos(2 * Math.PI * phaseA);
-        const winB = 0.5 - 0.5 * Math.cos(2 * Math.PI * phaseB);
         const shifted = (a * winA + b * winB) / Math.max(0.001, winA + winB);
         target[i] = active ? sample * (1 - settings.mix) + shifted * settings.mix : sample;
-        this.writeIndex = (this.writeIndex + 1) % this.ringSize;
-        this.phase += 1 / grain;
-        if (this.phase >= 1) this.phase -= 1;
       }
+      this.writeIndex = (this.writeIndex + 1) % this.ringSize;
+      this.phase += 1 / grain;
+      if (this.phase >= 1) this.phase -= 1;
     }
   }
 
