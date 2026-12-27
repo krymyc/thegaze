@@ -240,10 +240,9 @@ export class AudioEngine {
         legatoVoice.age = ++this.voiceAge;
         legatoVoice.oscillators.forEach((oscillator, index) => {
           const mappedMidi = midi;
-          const base = 440 * Math.pow(2, (mappedMidi - 69) / 12);
           const setting = settings.oscillators[index];
-          const ratio = setting.frequency / 110;
-          oscillator.configureNote(setting, base * ratio, Math.max(0, tieGlideMs) / 1000);
+          const noteRatio = Math.pow(2, (mappedMidi - 69) / 12);
+          oscillator.configureNote(setting, setting.frequency * noteRatio, Math.max(0, tieGlideMs) / 1000);
         });
         return;
       }
@@ -264,10 +263,8 @@ export class AudioEngine {
       const setting = settings.oscillators[i];
       if (setting) {
         const mappedMidi = midi;
-        const shiftedFrequency = 440 * Math.pow(2, (mappedMidi - 69) / 12);
-        const originalRatio = setting.frequency / 110;
-        const ratio = originalRatio;
-        oscillator.configureNote(setting, shiftedFrequency * ratio);
+        const noteRatio = Math.pow(2, (mappedMidi - 69) / 12);
+        oscillator.configureNote(setting, setting.frequency * noteRatio);
       }
     });
     voice.envelopes.forEach(envelope => envelope.gateOn());
