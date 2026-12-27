@@ -144,7 +144,8 @@ export class EnvelopeProcessor {
   readonly input: GainNode;
   readonly output: GainNode;
   private context: BaseAudioContext;
-  private settings: EnvelopeSettings = { attack: 0.03, decay: 0.25, sustain: 0.7, release: 0.4 };
+  private settings: EnvelopeSettings = { enabled: true, attack: 0.03, decay: 0.25, sustain: 0.7, release: 0.4 };
+  private enabled = true;
   private gateHeld = false;
   private releasing = false;
 
@@ -155,9 +156,21 @@ export class EnvelopeProcessor {
   }
 
   configure(settings: EnvelopeSettings) {
-    // Parameter edits affect the next gate segment; do not restart an active
-    // envelope or reschedule a release merely because React emitted a new state.
+    // Parameter edits do not restart an active segment. Bypass is a true VCA
+    // bypass: the source remains audible at unity gain while its ADSR is off.
+    const wasEnabled = this.enabled;
     this.settings = { ...settings };
+    this.enabled = settings.enabled;
+    if (!this.enabled) {
+      const time = this.context.currentTime;
+      this.output.gain.cancelScheduledValues(time);
+      this.output.gain.setTargetAtTime(1, time, 0.008);
+    } else if (!wasEnabled) {
+      const time = this.context.currentTime;
+      this.output.gain.cancelScheduledValues(time);
+      if (this.gateHeld) this.scheduleAttackDecay();
+      else this.output.gain.setTargetAtTime(0, time, 0.008);
+    }
   }
 
   private holdCurrentValue(time: number) {
@@ -177,6 +190,7 @@ export class EnvelopeProcessor {
   }
 
   private scheduleRelease() {
+    if (!this.enabled) { this.output.gain.setTargetAtTime(1, this.context.currentTime, 0.008); return; }
     const parameter = this.output.gain;
     const time = this.context.currentTime;
     this.holdCurrentValue(time);
@@ -199,13 +213,15 @@ export class EnvelopeProcessor {
     // release automation left on this pooled voice.
     this.resetForNote();
     this.gateHeld = true;
-    this.scheduleAttackDecay();
+    if (this.enabled) this.scheduleAttackDecay();
+    else this.output.gain.setTargetAtTime(1, this.context.currentTime, 0.008);
   }
 
   gateOff() {
     this.gateHeld = false;
     this.releasing = true;
-    this.scheduleRelease();
+    if (this.enabled) this.scheduleRelease();
+    else this.output.gain.setTargetAtTime(1, this.context.currentTime, 0.008);
   }
 
   dispose() { this.input.disconnect(); this.output.disconnect(); }
