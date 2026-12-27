@@ -238,12 +238,10 @@ export class AudioEngine {
         legatoVoice.noteFrequency = 440 * Math.pow(2, (midi - 69) / 12);
         legatoVoice.age = ++this.voiceAge;
         legatoVoice.oscillators.forEach((oscillator, index) => {
-          const mapping = settings.sourceMorphogenesis[['osc1','osc2','osc3'][index] as 'osc1'|'osc2'|'osc3'] ?? settings.noteMapping;
           const mappedMidi = midi;
           const base = 440 * Math.pow(2, (mappedMidi - 69) / 12);
           const setting = settings.oscillators[index];
-          const harmonic = 0;
-          const ratio = setting.frequency / 110 + ((index + 1) - setting.frequency / 110) * harmonic;
+          const ratio = setting.frequency / 110;
           oscillator.configureNote(setting, base * ratio, Math.max(0, tieGlideMs) / 1000);
         });
         return;
@@ -264,12 +262,10 @@ export class AudioEngine {
     voice.oscillators.forEach((oscillator, i) => {
       const setting = settings.oscillators[i];
       if (setting) {
-        const mapping = settings.sourceMorphogenesis[['osc1','osc2','osc3'][i] as 'osc1'|'osc2'|'osc3'] ?? settings.noteMapping;
         const mappedMidi = midi;
         const shiftedFrequency = 440 * Math.pow(2, (mappedMidi - 69) / 12);
         const originalRatio = setting.frequency / 110;
-        const harmonicAmount = 0;
-        const ratio = originalRatio + (([1, 2, 3][i] ?? 1) - originalRatio) * harmonicAmount;
+        const ratio = originalRatio;
         oscillator.configureNote(setting, shiftedFrequency * ratio);
       }
     });
