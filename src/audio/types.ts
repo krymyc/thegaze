@@ -34,3 +34,5 @@ export interface TemporalFractureSettings {
   feedback: number;
   mix: number;
 }
+
+export type { MusicalScale, NoteMappingSettings } from './NoteMapping';
