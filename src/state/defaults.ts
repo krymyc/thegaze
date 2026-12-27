@@ -17,6 +17,7 @@ export const defaultSettings: EngineSettings = {
   lfo: { enabled: false, waveform: 'sine', rate: 2, depth: 0 },
   filter: { frequency: 12000, resonance: 0.7, type: 'lowpass' },
   temporalFracture: { enabled: false, rate: 3.2, fragment: 0.12, scatter: 0.035, feedback: 0.28, mix: 0.35 },
+  noteMapping: { enabled: true, root: 0, scale: 'minor', morph: 100, spectralShift: 0, tonalGravity: 0, harmonicStructure: 0 },
   noteMapping: { enabled: true, root: 0, scale: 'minor', morph: 100 },
   master: 0.7, muted: false,
 };
