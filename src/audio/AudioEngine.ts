@@ -2,7 +2,7 @@ import { EnvelopeProcessor, NativeFilterProcessor, OscillatorVoice, TemporalFrac
 import { AudioRoutingMatrix } from './AudioRoutingMatrix';
 import { ModulationMatrix } from './ModulationMatrix';
 import type { EnvelopeSettings, FilterKind, OscillatorSettings, TemporalFractureSettings } from './types';
-import type { NoteMappingSettings } from './NoteMapping';
+import { mapMidiNote, type NoteMappingSettings } from './NoteMapping';
 
 export interface EngineSettings {
   oscillators: OscillatorSettings[];
@@ -12,6 +12,7 @@ export interface EngineSettings {
   filter: { frequency: number; resonance: number; type: FilterKind };
   temporalFracture: TemporalFractureSettings;
   noteMapping: NoteMappingSettings;
+  sourceMorphogenesis: { osc1: NoteMappingSettings; osc2: NoteMappingSettings; osc3: NoteMappingSettings };
   sourceProcessing: Record<'osc1' | 'osc2' | 'osc3' | 'input' | 'sampler', { lfo: { enabled: boolean; waveform: OscillatorType; rate: number; depth: number }; filter: { frequency: number; resonance: number; type: FilterKind }; temporalFracture: TemporalFractureSettings }>;
   master: number;
   muted: boolean;
@@ -220,10 +221,28 @@ export class AudioEngine {
   gateOn() { this.envelope.gateOn(); }
   gateOff() { this.envelope.gateOff(); }
 
-  noteOn(key: string, frequency: number, settings: EngineSettings) {
+  noteOn(key: string, midi: number, settings: EngineSettings, tie = false) {
     this.assertAlive();
     let voice = this.keyboardVoices.find(candidate => candidate.key === key && candidate.held);
     if (voice) return;
+    if (tie) {
+      const legatoVoice = this.keyboardVoices.filter(candidate => candidate.held).sort((a,b) => b.age-a.age)[0];
+      if (legatoVoice) {
+        legatoVoice.key = key;
+        legatoVoice.noteFrequency = 440 * Math.pow(2, (midi - 69) / 12);
+        legatoVoice.age = ++this.voiceAge;
+        legatoVoice.oscillators.forEach((oscillator, index) => {
+          const mapping = settings.sourceMorphogenesis[['osc1','osc2','osc3'][index] as 'osc1'|'osc2'|'osc3'] ?? settings.noteMapping;
+          const mappedMidi = mapMidiNote(midi, mapping);
+          const base = 440 * Math.pow(2, (mappedMidi - 69) / 12) * Math.pow(2, (mapping.enabled ? mapping.spectralShift : 0) / 12);
+          const setting = settings.oscillators[index];
+          const harmonic = mapping.enabled ? Math.max(0, Math.min(1, mapping.harmonicStructure / 100)) : 0;
+          const ratio = setting.frequency / 110 + ((index + 1) - setting.frequency / 110) * harmonic;
+          oscillator.configureNote(setting, base * ratio);
+        });
+        return;
+      }
+    }
     // Reuse a voice already in its release tail before consuming another free slot.
     // This prevents rapid playing/editing from leaving stale release envelopes occupying the pool.
     voice = this.keyboardVoices.find(candidate => !candidate.held && candidate.key !== null)
@@ -232,17 +251,19 @@ export class AudioEngine {
     if (voice.releaseTimer) clearTimeout(voice.releaseTimer);
     voice.releaseTimer = null;
     voice.envelopes.forEach(envelope => envelope.resetForNote());
-    voice.key = key; voice.held = true; voice.noteFrequency = frequency; voice.age = ++this.voiceAge;
+    voice.key = key; voice.held = true; voice.noteFrequency = 440 * Math.pow(2, (midi - 69) / 12); voice.age = ++this.voiceAge;
     const sourceEnvelopeSettings = [settings.sourceEnvelopes.osc1, settings.sourceEnvelopes.osc2, settings.sourceEnvelopes.osc3];
     voice.releaseDuration = Math.max(...sourceEnvelopeSettings.map(envelope => envelope.release));
     voice.envelopes.forEach((envelope, index) => envelope.configure(sourceEnvelopeSettings[index]));
     voice.oscillators.forEach((oscillator, i) => {
       const setting = settings.oscillators[i];
       if (setting) {
+        const mapping = settings.sourceMorphogenesis[['osc1','osc2','osc3'][i] as 'osc1'|'osc2'|'osc3'] ?? settings.noteMapping;
+        const mappedMidi = mapMidiNote(midi, mapping);
+        const shiftedFrequency = 440 * Math.pow(2, (mappedMidi - 69 + (mapping.enabled ? mapping.spectralShift : 0)) / 12);
         const originalRatio = setting.frequency / 110;
-        const harmonicAmount = settings.noteMapping.enabled ? Math.max(0, Math.min(1, settings.noteMapping.harmonicStructure / 100)) : 0;
+        const harmonicAmount = mapping.enabled ? Math.max(0, Math.min(1, mapping.harmonicStructure / 100)) : 0;
         const ratio = originalRatio + (([1, 2, 3][i] ?? 1) - originalRatio) * harmonicAmount;
-        const shiftedFrequency = frequency * Math.pow(2, (settings.noteMapping.enabled ? settings.noteMapping.spectralShift : 0) / 12);
         oscillator.configureNote(setting, shiftedFrequency * ratio);
       }
     });
