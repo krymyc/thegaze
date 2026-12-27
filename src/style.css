@@ -71,3 +71,32 @@
 .tie-switch.active{border-color:#6da18f;color:#bce4d5;background:#182824}
 @media(max-width:900px){.control-grid{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:560px){.four-ranges{grid-template-columns:minmax(0,1fr)}.four-ranges .range-control,.range-control{grid-template-columns:70px minmax(0,1fr) 55px}}
+
+/* Chromatic keyboard and 16-step sequencer */
+.keybed{grid-template-columns:repeat(12,minmax(0,1fr));gap:5px}
+.computer-key{height:92px;align-items:center;text-align:center;padding:10px 4px}
+.computer-key.white-key{background:linear-gradient(180deg,#1a2426,#11191b);border-color:#344447}
+.computer-key.black-key{background:linear-gradient(180deg,#29463f,#172a26);border-color:#638f80;box-shadow:inset 0 0 0 1px #385e53}
+.computer-key.black-key b{color:#a9dfca}
+.computer-key.black-key span{color:#85b7a5}
+.computer-key.black-key.pressed{background:linear-gradient(180deg,#4d806d,#244b3e);border-color:#a1e2c9}
+.step-sequencer{margin-top:22px;padding:15px 0 0;border-top:1px solid #293638}
+.sequencer-heading{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:12px}
+.sequencer-heading>div:first-child{display:flex;flex-direction:column;gap:5px}
+.sequencer-heading b{font:10px 'DM Mono',monospace;letter-spacing:.1em;color:#b5d4ca}
+.sequencer-heading span{font:8px 'DM Mono',monospace;color:#687b7e;letter-spacing:.06em}
+.sequencer-transport{display:flex;align-items:center;gap:8px}
+.sequencer-transport label{display:flex;align-items:center;gap:6px;color:#829193;font:8px 'DM Mono',monospace}
+.sequencer-transport input{width:54px;background:#0b1214;border:1px solid #35474a;color:#c5ddd4;padding:6px;text-align:center;font:10px 'DM Mono',monospace}
+.sequencer-transport button{padding:7px 11px;background:#11191b;border:1px solid #35474a;color:#91aaa4;font:8px 'DM Mono',monospace}
+.sequencer-transport .sequencer-play{border-color:#6da18f;color:#bce4d5;background:#182824}
+.sequencer-transport .sequencer-stop{border-color:#a36a6a;color:#e3aaaa}
+.sequencer-steps{display:grid;grid-template-columns:repeat(16,minmax(0,1fr));gap:5px}
+.sequencer-step{min-width:0;height:54px;display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:7px 3px;background:#101719;border:1px solid #2b3a3d;color:#718184}
+.sequencer-step small{font:8px 'DM Mono',monospace}
+.sequencer-step i{width:7px;height:7px;border-radius:50%;background:#344447}
+.sequencer-step.active{border-color:#638f80;background:#172923;color:#b5dfcf}
+.sequencer-step.active i{background:#80c8ae;box-shadow:0 0 8px #80c8ae77}
+.sequencer-step.current{outline:2px solid #d5bd79;outline-offset:1px}
+.sequencer-step.current i{background:#e5ca83;box-shadow:0 0 9px #e5ca8377}
+@media(max-width:700px){.keybed{grid-template-columns:repeat(6,minmax(0,1fr))}.sequencer-steps{grid-template-columns:repeat(8,minmax(0,1fr))}.sequencer-heading{align-items:flex-start;flex-direction:column}.sequencer-transport{flex-wrap:wrap}}
