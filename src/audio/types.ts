@@ -19,6 +19,7 @@ export interface OscillatorSettings {
 }
 
 export interface EnvelopeSettings {
+  enabled: boolean;
   attack: number;
   decay: number;
   sustain: number;
