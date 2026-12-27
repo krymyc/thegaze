@@ -198,9 +198,10 @@ export class AudioEngine {
         if (voice.noteFrequency > 0) {
           (() => {
             const originalRatio = setting.frequency / 110;
-            const harmonicAmount = s.noteMapping.enabled ? Math.max(0, Math.min(1, s.noteMapping.harmonicStructure / 100)) : 0;
+            const sourceMapping = s.sourceMorphogenesis[['osc1','osc2','osc3'][index] as 'osc1'|'osc2'|'osc3'] ?? s.noteMapping;
+            const harmonicAmount = sourceMapping.enabled ? Math.max(0, Math.min(1, sourceMapping.harmonicStructure / 100)) : 0;
             const ratio = originalRatio + (([1, 2, 3][index] ?? 1) - originalRatio) * harmonicAmount;
-            const shifted = voice.noteFrequency * Math.pow(2, (s.noteMapping.enabled ? s.noteMapping.spectralShift : 0) / 12);
+            const shifted = voice.noteFrequency * Math.pow(2, (sourceMapping.enabled ? sourceMapping.spectralShift : 0) / 12);
             voice.oscillators[index]?.configureNote(setting, shifted * ratio);
           })();
         }
