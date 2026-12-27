@@ -75,6 +75,9 @@ export class TemporalFractureProcessor implements AudioProcessor<TemporalFractur
     this.modulator.start();
   }
 
+  get delayTimeParam() { return this.delay.delayTime; }
+  get rateParam() { return this.modulator.frequency; }
+
   configure(settings: TemporalFractureSettings) {
     const t = this.context.currentTime;
     const active = settings.enabled;
