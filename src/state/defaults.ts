@@ -7,6 +7,13 @@ export const defaultSettings: EngineSettings = {
     { frequency: 220, waveform: 'sawtooth', phase: 0, level: 0.2, enabled: false },
   ],
   envelope: { attack: 0.03, decay: 0.25, sustain: 0.7, release: 0.4 },
+  sourceEnvelopes: {
+    osc1: { attack: 0.03, decay: 0.25, sustain: 0.7, release: 0.4 },
+    osc2: { attack: 0.03, decay: 0.25, sustain: 0.7, release: 0.4 },
+    osc3: { attack: 0.03, decay: 0.25, sustain: 0.7, release: 0.4 },
+    input: { attack: 0.01, decay: 0.15, sustain: 1, release: 0.2 },
+    sampler: { attack: 0.01, decay: 0.15, sustain: 1, release: 0.2 },
+  },
   lfo: { enabled: false, waveform: 'sine', rate: 2, depth: 0 },
   filter: { frequency: 12000, resonance: 0.7, type: 'lowpass' },
   temporalFracture: { enabled: false, rate: 3.2, fragment: 0.12, scatter: 0.035, feedback: 0.28, mix: 0.35 },
