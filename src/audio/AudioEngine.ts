@@ -73,7 +73,6 @@ export class AudioEngine {
         const mixer = this.context.createGain();
         const envelope = new EnvelopeProcessor(this.context);
         mixer.connect(envelope.input);
-        envelope.output.connect(this.sourceBus);
         return { oscillator: new OscillatorVoice(this.context, mixer), envelope };
       });
       return {
@@ -87,14 +86,14 @@ export class AudioEngine {
     this.lfo = this.context.createOscillator(); this.lfoDepth = this.context.createGain();
     this.lfo.connect(this.lfoDepth); this.lfoDepth.connect(this.filter.input.frequency); this.lfoDepth.gain.value = 0; this.lfo.start();
 
-    this.sourceBus.connect(this.envelope.input);
-    this.envelope.output.connect(this.filter.input);
-    this.inputEnvelope.output.connect(this.sourceBus);
-    this.samplerEnvelope.output.connect(this.sourceBus);
     this.registerMatrixEndpoints();
-    this.filter.output.connect(this.temporalFracture.input);
-    this.temporalFracture.output.connect(this.compressor);
-    this.compressor.connect(this.master); this.master.connect(this.analyser); this.analyser.connect(this.context.destination);
+    this.audioMatrix.connect('global-pre', 'source.mix', 'envelope.global.in');
+    this.audioMatrix.connect('global-filter', 'envelope.global.out', 'filter.in');
+    this.audioMatrix.connect('filter-fracture', 'filter.out', 'temporal-fracture.in');
+    this.audioMatrix.connect('fracture-compressor', 'temporal-fracture.out', 'compressor.in');
+    this.audioMatrix.connect('compressor-master', 'compressor.out', 'master.out');
+    this.audioMatrix.connect('master-analyser', 'master.out', 'analyser.in');
+    this.audioMatrix.connect('analyser-output', 'analyser.out', 'audio.destination');
   }
 
   private registerMatrixEndpoints() {
@@ -105,12 +104,36 @@ export class AudioEngine {
     this.audioMatrix.register('filter.out', this.filter.output);
     this.audioMatrix.register('temporal-fracture.in', this.temporalFracture.input);
     this.audioMatrix.register('temporal-fracture.out', this.temporalFracture.output);
+    this.audioMatrix.register('compressor.in', this.compressor);
+    this.audioMatrix.register('compressor.out', this.compressor);
     this.audioMatrix.register('master.out', this.master);
-    this.modulationMatrix.registerSource('lfo.1', this.lfo);
+    this.audioMatrix.register('analyser.in', this.analyser);
+    this.audioMatrix.register('analyser.out', this.analyser);
+    this.audioMatrix.register('audio.destination', this.context.destination);
+    this.audioMatrix.register('source.input', this.inputEnvelope.output);
+    this.audioMatrix.register('source.sampler', this.samplerEnvelope.output);
+    this.audioMatrix.connect('input-to-mix', 'source.input', 'source.mix');
+    this.audioMatrix.connect('sampler-to-mix', 'source.sampler', 'source.mix');
+    this.modulationMatrix.registerSource('lfo.1', this.lfo, 'bipolar');
+    this.modulationMatrix.registerSource('adsr.global', this.envelope.output, 'unipolar');
+    this.modulationMatrix.registerSource('adsr.input', this.inputEnvelope.output, 'unipolar');
+    this.modulationMatrix.registerSource('adsr.sampler', this.samplerEnvelope.output, 'unipolar');
     this.modulationMatrix.registerParameter('filter.cutoff', this.filter.input.frequency, { minimum: 20, maximum: 20000 });
     this.modulationMatrix.registerParameter('filter.resonance', this.filter.input.Q, { minimum: 0.1, maximum: 18 });
     this.modulationMatrix.registerParameter('temporal-fracture.delay', this.temporalFracture.delayTimeParam, { minimum: 0.015, maximum: 0.75 });
     this.modulationMatrix.registerParameter('temporal-fracture.rate', this.temporalFracture.rateParam, { minimum: 0.1, maximum: 18 });
+    this.modulationMatrix.registerParameter('oscillator.1.frequency', this.keyboardVoices[0].oscillators[0].oscillator.frequency, { minimum: 20, maximum: 20000 });
+    this.modulationMatrix.registerParameter('oscillator.2.frequency', this.keyboardVoices[0].oscillators[1].oscillator.frequency, { minimum: 20, maximum: 20000 });
+    this.modulationMatrix.registerParameter('oscillator.3.frequency', this.keyboardVoices[0].oscillators[2].oscillator.frequency, { minimum: 20, maximum: 20000 });
+    this.keyboardVoices.forEach((voice, voiceIndex) => {
+      voice.envelopes.forEach((envelope, sourceIndex) => {
+        const id = `voice.${voiceIndex}.osc${sourceIndex + 1}.envelope`;
+        const route = `voice.${voiceIndex}.osc${sourceIndex + 1}.to-mix`;
+        this.audioMatrix.register(id, envelope.output);
+        this.audioMatrix.connect(route, id, 'source.mix');
+        this.modulationMatrix.registerSource(id, envelope.output, 'unipolar');
+      });
+    });
   }
 
   registerModulationSource(id: string, node: AudioNode) {
