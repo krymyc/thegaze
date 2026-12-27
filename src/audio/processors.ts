@@ -1,8 +1,7 @@
-import type { AudioProcessor, EnvelopeSettings, FilterKind, OscillatorSettings, Waveform } from './types';
+import type { AudioProcessor, EnvelopeSettings, FilterKind, OscillatorSettings, TemporalFractureSettings, Waveform } from './types';
 
 const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
 
-/** Native AudioWorklet-backed processors can implement this same contract later. */
 export class AudioWorkletProcessorAdapter<TConfig> implements AudioProcessor<TConfig> {
   readonly id: string;
   readonly input: AudioWorkletNode;
@@ -33,6 +32,69 @@ export class NativeFilterProcessor implements AudioProcessor<{ frequency: number
   dispose() { this.input.disconnect(); }
 }
 
+/** Time-domain effect: modulated micro-delay with a bounded feedback loop. */
+export class TemporalFractureProcessor implements AudioProcessor<TemporalFractureSettings> {
+  readonly id = 'temporal-fracture';
+  readonly input: GainNode;
+  readonly output: GainNode;
+  private dry: GainNode;
+  private delay: DelayNode;
+  private wet: GainNode;
+  private feedback: GainNode;
+  private modulator: OscillatorNode;
+  private modulationDepth: GainNode;
+  private context: BaseAudioContext;
+
+  constructor(context: BaseAudioContext) {
+    this.context = context;
+    this.input = context.createGain();
+    this.output = context.createGain();
+    this.dry = context.createGain();
+    this.delay = context.createDelay(1.5);
+    this.wet = context.createGain();
+    this.feedback = context.createGain();
+    this.modulator = context.createOscillator();
+    this.modulationDepth = context.createGain();
+
+    this.input.connect(this.dry);
+    this.dry.connect(this.output);
+    this.input.connect(this.delay);
+    this.delay.connect(this.wet);
+    this.wet.connect(this.output);
+    this.delay.connect(this.feedback);
+    this.feedback.connect(this.delay);
+    this.modulator.connect(this.modulationDepth);
+    this.modulationDepth.connect(this.delay.delayTime);
+    this.modulator.type = 'sine';
+    this.modulator.frequency.value = 1.7;
+    this.delay.delayTime.value = 0.12;
+    this.dry.gain.value = 1;
+    this.wet.gain.value = 0;
+    this.feedback.gain.value = 0;
+    this.modulationDepth.gain.value = 0;
+    this.modulator.start();
+  }
+
+  configure(settings: TemporalFractureSettings) {
+    const t = this.context.currentTime;
+    const active = settings.enabled;
+    const mix = active ? clamp(settings.mix, 0, 1) : 0;
+    const fragment = clamp(settings.fragment, 0.015, 0.75);
+    this.dry.gain.setTargetAtTime(1 - mix * 0.65, t, 0.025);
+    this.wet.gain.setTargetAtTime(mix, t, 0.025);
+    this.delay.delayTime.setTargetAtTime(fragment, t, 0.04);
+    this.modulator.frequency.setTargetAtTime(clamp(settings.rate, 0.1, 18), t, 0.04);
+    this.modulationDepth.gain.setTargetAtTime(active ? clamp(settings.scatter, 0, 0.22) : 0, t, 0.04);
+    this.feedback.gain.setTargetAtTime(active ? clamp(settings.feedback, 0, 0.72) : 0, t, 0.04);
+  }
+
+  dispose() {
+    try { this.modulator.stop(); } catch { /* already stopped */ }
+    this.input.disconnect(); this.output.disconnect(); this.dry.disconnect(); this.delay.disconnect();
+    this.wet.disconnect(); this.feedback.disconnect(); this.modulator.disconnect(); this.modulationDepth.disconnect();
+  }
+}
+
 export class OscillatorVoice {
   readonly oscillator: OscillatorNode;
   readonly level: GainNode;
@@ -40,6 +102,7 @@ export class OscillatorVoice {
   private settings: OscillatorSettings | null = null;
   constructor(context: BaseAudioContext, destination: AudioNode) {
     this.context = context; this.oscillator = context.createOscillator(); this.level = context.createGain();
+    this.level.gain.value = 0;
     this.oscillator.connect(this.level); this.level.connect(destination); this.oscillator.start();
   }
   configure(settings: OscillatorSettings) {
@@ -88,12 +151,14 @@ export class EnvelopeProcessor {
   gateOn() {
     const { attack, decay, sustain } = this.settings, p = this.output.gain, t = this.context.currentTime;
     p.cancelScheduledValues(t); p.setValueAtTime(p.value, t);
-    p.linearRampToValueAtTime(1, t + clamp(attack, 0.005, 8));
-    p.linearRampToValueAtTime(clamp(sustain, 0, 1), t + clamp(attack, 0.005, 8) + clamp(decay, 0.005, 8));
+    const a = clamp(attack, 0.005, 8), d = clamp(decay, 0.005, 8);
+    p.linearRampToValueAtTime(1, t + a);
+    p.linearRampToValueAtTime(clamp(sustain, 0, 1), t + a + d);
   }
   gateOff() {
     const p = this.output.gain, t = this.context.currentTime;
-    p.cancelScheduledValues(t); p.setValueAtTime(p.value, t);
+    if (typeof p.cancelAndHoldAtTime === 'function') p.cancelAndHoldAtTime(t);
+    else { p.cancelScheduledValues(t); p.setValueAtTime(p.value, t); }
     p.linearRampToValueAtTime(0, t + clamp(this.settings.release, 0.005, 12));
   }
   dispose() { this.input.disconnect(); this.output.disconnect(); }
